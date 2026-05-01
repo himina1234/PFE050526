@@ -12,15 +12,17 @@ import FormateurDashboard from "./pages/FormateurDashboard";
 import CentreDashboard from "./pages/CentreDashboard";
 import ServiceManagement from "./pages/ServiceManagement";
 import FormationManagement from "./pages/FormationManagement";
+import GestionAffectations from "./pages/GestionAffectations";
 import Statistiques from "./pages/Statistiques";
 import Chat from "./pages/Chat";
 import LandingPage from "./pages/LandingPage";
-import ApprenantFormations from "./pages/ApprenantFormations";
-import AdminInscriptions from "./pages/AdminInscriptions";
-import ApprenantMesFormations from "./pages/ApprenantMesFormations";
+import ApprenantMesFormations from "./pages/ApprenantMonService";
 import ApprenantPlanning from "./pages/ApprenantPlanning";
-import ApprenantCahierSuivi from "./pages/ApprenantCahierSuivi";
-import ValidateAccount from './pages/ValidateAccount';
+import FormateurAPCahierSuivi from "./pages/FormateurAPCahierSuivi";
+import FormateurMesApprenants from "./pages/FormateurMesApprenants";
+import ApprenantBlocNotes from "./pages/ApprenantBlocNotes";
+import MesFormations from "./pages/MesFormations";
+import ValidateAccount from "./pages/ValidateAccount";
 
 // ✅ Récupérer l'utilisateur connecté
 const getUser = () => {
@@ -96,29 +98,185 @@ function App() {
           <Route path="/validate-account" element={<ValidateAccount />} />
 
           {/* Routes Administrateur */}
-          <Route path="/dashboard" element={<AdminRoute><Layout><Dashboard /></Layout></AdminRoute>} />
-          <Route path="/formations" element={<AdminRoute><Layout><FormationManagement /></Layout></AdminRoute>} />
-          <Route path="/admin/inscriptions" element={<AdminRoute><Layout><AdminInscriptions /></Layout></AdminRoute>} />
-          <Route path="/users" element={<AdminRoute><Layout><UsersManagement /></Layout></AdminRoute>} />
-          <Route path="/services" element={<AdminRoute><Layout><ServiceManagement /></Layout></AdminRoute>} />
-          <Route path="/statistiques" element={<AdminRoute><Layout><Statistiques /></Layout></AdminRoute>} />
+          <Route
+            path="/dashboard"
+            element={
+              <AdminRoute>
+                <Layout>
+                  <Dashboard />
+                </Layout>
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/formations"
+            element={
+              <AdminRoute>
+                <Layout>
+                  <FormationManagement />
+                </Layout>
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/Affectations"
+            element={
+              <AdminRoute>
+                <Layout>
+                  <GestionAffectations />
+                </Layout>
+              </AdminRoute>
+            }
+          />
+
+          <Route
+            path="/users"
+            element={
+              <AdminRoute>
+                <Layout>
+                  <UsersManagement />
+                </Layout>
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/services"
+            element={
+              <AdminRoute>
+                <Layout>
+                  <ServiceManagement />
+                </Layout>
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/statistiques"
+            element={
+              <AdminRoute>
+                <Layout>
+                  <Statistiques />
+                </Layout>
+              </AdminRoute>
+            }
+          />
 
           {/* Routes Apprenant */}
-          <Route path="/apprenant" element={<ApprenantRoute><Layout><ApprenantDashboard /></Layout></ApprenantRoute>} />
-          <Route path="/apprenant/mes-formations" element={<ApprenantRoute><Layout><ApprenantMesFormations /></Layout></ApprenantRoute>} />
-          <Route path="/apprenant/planning" element={<ApprenantRoute><Layout><ApprenantPlanning /></Layout></ApprenantRoute>} />
-          <Route path="/apprenant/cahier-suivi" element={<ApprenantRoute><Layout><ApprenantCahierSuivi /></Layout></ApprenantRoute>} />
-          <Route path="/apprenant/formations" element={<ApprenantRoute><Layout><ApprenantFormations /></Layout></ApprenantRoute>} />
+          <Route
+            path="/apprenant"
+            element={
+              <ApprenantRoute>
+                <Layout>
+                  <ApprenantDashboard />
+                </Layout>
+              </ApprenantRoute>
+            }
+          />
+          <Route
+            path="/apprenant/mes-formations"
+            element={
+              <ApprenantRoute>
+                <Layout>
+                  <ApprenantMesFormations />
+                </Layout>
+              </ApprenantRoute>
+            }
+          />
+          <Route
+            path="/apprenant/planning"
+            element={
+              <ApprenantRoute>
+                <Layout>
+                  <ApprenantPlanning />
+                </Layout>
+              </ApprenantRoute>
+            }
+          />
+          <Route
+            path="/FormateurAP/cahier-suivi"
+            element={
+              <UserRoute allowedRoles={["formateur", "formateur-etab"]}>
+                <Layout>
+                  <FormateurAPCahierSuivi />
+                </Layout>
+              </UserRoute>
+            }
+          />
+
+          <Route
+            path="/apprenant/bloc-notes"
+            element={
+              <UserRoute allowedRoles={["user", "apprenant"]}>
+                <Layout>
+                  <ApprenantBlocNotes />
+                </Layout>
+              </UserRoute>
+            }
+          />
 
           {/* Routes Formateur */}
-          <Route path="/formateur" element={<FormateurRoute><Layout><FormateurDashboard /></Layout></FormateurRoute>} />
+          <Route
+            path="/formateur"
+            element={
+              <FormateurRoute>
+                <Layout>
+                  <FormateurDashboard />
+                </Layout>
+              </FormateurRoute>
+            }
+          />
+          <Route
+            path="/mes-formations"
+            element={
+              <UserRoute allowedRoles={["formateur"]}>
+                <Layout>
+                  <MesFormations />
+                </Layout>
+              </UserRoute>
+            }
+          />
+
+          <Route
+            path="/formateur/mes-apprenants"
+            element={
+              <UserRoute allowedRoles={["formateur"]}>
+                <Layout>
+                  <FormateurMesApprenants />
+                </Layout>
+              </UserRoute>
+            }
+          />
 
           {/* Routes Centre de Formation */}
-          <Route path="/centre-dashboard" element={<CentreRoute><Layout><CentreDashboard /></Layout></CentreRoute>} />
+          <Route
+            path="/centre-dashboard"
+            element={
+              <CentreRoute>
+                <Layout>
+                  <CentreDashboard />
+                </Layout>
+              </CentreRoute>
+            }
+          />
 
           {/* Routes communes à tous les utilisateurs connectés */}
-          <Route path="/profile" element={<UserRoute><Layout><Profile /></Layout></UserRoute>} />
-          <Route path="/chat" element={<UserRoute><Chat /></UserRoute>} />
+          <Route
+            path="/profile"
+            element={
+              <UserRoute>
+                <Layout>
+                  <Profile />
+                </Layout>
+              </UserRoute>
+            }
+          />
+          <Route
+            path="/chat"
+            element={
+              <UserRoute>
+                <Chat />
+              </UserRoute>
+            }
+          />
 
           {/* Redirection par défaut */}
           <Route path="*" element={<Navigate to="/" replace />} />

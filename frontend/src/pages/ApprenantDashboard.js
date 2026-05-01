@@ -1,9 +1,16 @@
 // pages/ApprenantDashboard.js
-import React from 'react';
-import { BookOpen, Calendar, FileText, Trophy, Clock, Users } from 'lucide-react';
+import React from "react";
+import {
+  BookOpen,
+  Calendar,
+  FileText,
+  Trophy,
+  Clock,
+  Users,
+} from "lucide-react";
 
 const ApprenantDashboard = () => {
-  const user = JSON.parse(localStorage.getItem('currentUser') || '{}');
+  const user = JSON.parse(localStorage.getItem("currentUser") || "{}");
 
   return (
     <div className="p-6">
@@ -13,11 +20,12 @@ const ApprenantDashboard = () => {
           Dashboard Apprenant
         </h1>
         <p className="text-gray-500 mt-1">
-          Bienvenue, <strong>{user.prenom} {user.nom}</strong>
+          Bienvenue,{" "}
+          <strong>
+            {user.prenom} {user.nom}
+          </strong>
         </p>
-        <p className="text-sm text-gray-400">
-          Matricule: {user.matricule}
-        </p>
+        <p className="text-sm text-gray-400">Matricule: {user.matricule}</p>
       </div>
 
       {/* Cartes statistiques */}
@@ -74,7 +82,9 @@ const ApprenantDashboard = () => {
       {/* Section formations disponibles */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="px-6 py-4 border-b border-gray-100">
-          <h2 className="text-lg font-semibold text-gray-800">Mes formations</h2>
+          <h2 className="text-lg font-semibold text-gray-800">
+            Mes formations
+          </h2>
         </div>
         <div className="p-6 text-center">
           <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">

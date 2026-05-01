@@ -1,13 +1,13 @@
 // backend/server.js - Version corrigée avec support Centre de Formation
-const express = require('express');
-const cors = require('cors');
-const dotenv = require('dotenv');
-const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
-const multer = require('multer');
-const XLSX = require('xlsx');
-const nodemailer = require('nodemailer');
+const express = require("express");
+const cors = require("cors");
+const dotenv = require("dotenv");
+const mongoose = require("mongoose");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const multer = require("multer");
+const XLSX = require("xlsx");
+const nodemailer = require("nodemailer");
 const path = require("path");
 const fs = require("fs");
 
@@ -16,17 +16,26 @@ dotenv.config();
 const app = express();
 
 // ============ ROUTES ============
-const cahierSuiviRoutes = require('./routes/cahierSuiviRoutes');
+const affectationsRoutes = require("./routes/affectations");
+const serviceRoutes = require("./routes/services");
+const cahierSuiviRoutes = require("./routes/cahierSuiviRoutes");
+const blocNoteRoutes = require("./routes/blocNoteRoutes");
 
 // ============ MIDDLEWARES ============
-app.use(cors({
-  origin: ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:5173'],
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
-}));
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(
+  cors({
+    origin: [
+      "http://localhost:3000",
+      "http://localhost:3001",
+      "http://localhost:5173",
+    ],
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  }),
+);
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
 // ============ SERVICE EMAIL ============
 class EmailService {
@@ -37,26 +46,30 @@ class EmailService {
 
   initTransporter() {
     try {
-      if (process.env.SMTP_USER && process.env.SMTP_PASS && process.env.SMTP_USER !== '') {
+      if (
+        process.env.SMTP_USER &&
+        process.env.SMTP_PASS &&
+        process.env.SMTP_USER !== ""
+      ) {
         this.transporter = nodemailer.createTransport({
-          host: process.env.SMTP_HOST || 'smtp.gmail.com',
+          host: process.env.SMTP_HOST || "smtp.gmail.com",
           port: parseInt(process.env.SMTP_PORT) || 587,
-          secure: process.env.SMTP_SECURE === 'true',
+          secure: process.env.SMTP_SECURE === "true",
           auth: {
             user: process.env.SMTP_USER,
             pass: process.env.SMTP_PASS,
           },
           tls: { rejectUnauthorized: false },
           connectionTimeout: 30000,
-          socketTimeout: 30000
+          socketTimeout: 30000,
         });
-        console.log('✅ Service email initialisé avec SMTP (mode RÉEL)');
+        console.log("✅ Service email initialisé avec SMTP (mode RÉEL)");
       } else {
-        console.log('⚠️ SMTP non configuré - Mode SIMULATION activé');
+        console.log("⚠️ SMTP non configuré - Mode SIMULATION activé");
         this.transporter = null;
       }
     } catch (error) {
-      console.error('❌ Erreur initialisation SMTP:', error.message);
+      console.error("❌ Erreur initialisation SMTP:", error.message);
       this.transporter = null;
     }
   }
@@ -71,7 +84,9 @@ class EmailService {
     try {
       console.log(`📧 Envoi email réel à ${to}...`);
       const info = await this.transporter.sendMail({
-        from: process.env.EMAIL_FROM || '"Plateforme Formation" <noreply@plateforme-formation.dz>',
+        from:
+          process.env.EMAIL_FROM ||
+          '"Plateforme Formation" <noreply@plateforme-formation.dz>',
         to,
         subject,
         html,
@@ -85,10 +100,13 @@ class EmailService {
   }
 
   async sendWelcomeValidationEmail(user, temporaryPassword) {
-    const validationLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/validate-account?email=${encodeURIComponent(user.email)}&token=${user.validationToken}`;
-    
-    const displayName = user.role === 'centre' ? user.nomEtablissement : `${user.prenom} ${user.nom}`;
-    
+    const validationLink = `${process.env.FRONTEND_URL || "http://localhost:3000"}/validate-account?email=${encodeURIComponent(user.email)}&token=${user.validationToken}`;
+
+    const displayName =
+      user.role === "centre"
+        ? user.nomEtablissement
+        : `${user.prenom} ${user.nom}`;
+
     const html = `
       <!DOCTYPE html>
       <html>
@@ -109,12 +127,19 @@ class EmailService {
       </body>
       </html>
     `;
-    return await this.sendEmail(user.email, '🎉 Bienvenue sur la Plateforme de Formation', html);
+    return await this.sendEmail(
+      user.email,
+      "🎉 Bienvenue sur la Plateforme de Formation",
+      html,
+    );
   }
 
   async sendAccountActivatedEmail(user) {
-    const displayName = user.role === 'centre' ? user.nomEtablissement : `${user.prenom} ${user.nom}`;
-    
+    const displayName =
+      user.role === "centre"
+        ? user.nomEtablissement
+        : `${user.prenom} ${user.nom}`;
+
     const html = `
       <!DOCTYPE html>
       <html>
@@ -135,7 +160,11 @@ class EmailService {
       </body>
       </html>
     `;
-    return await this.sendEmail(user.email, '✅ Votre compte a été activé !', html);
+    return await this.sendEmail(
+      user.email,
+      "✅ Votre compte a été activé !",
+      html,
+    );
   }
 }
 
@@ -143,403 +172,609 @@ const emailService = new EmailService();
 
 // Dossier uploads
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
-const uploadDir = path.join(__dirname, 'uploads');
+const uploadDir = path.join(__dirname, "uploads");
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
-  fs.mkdirSync(path.join(uploadDir, 'avatars'), { recursive: true });
+  fs.mkdirSync(path.join(uploadDir, "avatars"), { recursive: true });
 }
 
 // ============ MODÈLE USER AVEC SUPPORT CENTRE ============
 const userSchema = new mongoose.Schema({
-  nom: { type: String, default: '' },
-  prenom: { type: String, default: '' },
-  nomEtablissement: { type: String, default: '' }, // Pour les centres
+  nom: { type: String, default: "" },
+  prenom: { type: String, default: "" },
+  nomEtablissement: { type: String, default: "" }, // Pour les centres
   matricule: { type: String, unique: true, sparse: true },
   email: { type: String, required: true, unique: true },
-  telephone: { type: String, default: '' },
+  telephone: { type: String, default: "" },
   password: { type: String, required: true },
-  role: { type: String, enum: ['admin', 'apprenant', 'formateur', 'centre'], default: 'apprenant' },
-  formateurType: { type: String, enum: ['formateur', 'enseignant', null], default: null },
+  role: {
+    type: String,
+    enum: ["admin", "apprenant", "formateur", "centre"],
+    default: "apprenant",
+  },
+  formateurType: {
+    type: String,
+    enum: ["formateur", "enseignant", null],
+    default: null,
+  },
   isActive: { type: Boolean, default: false },
   isEmailValidated: { type: Boolean, default: false },
   validationToken: { type: String, default: null },
-  status: { type: String, default: 'pending' },
+  status: { type: String, default: "pending" },
   avatar: { type: String, default: null },
   dateNaissance: { type: Date, default: null },
   sexe: { type: String, default: null },
-  adresse: { type: String, default: '' },
+  adresse: { type: String, default: "" },
   lastLogin: { type: Date, default: null },
   createdAt: { type: Date, default: Date.now },
-  updatedAt: { type: Date, default: Date.now }
+  updatedAt: { type: Date, default: Date.now },
 });
 
-userSchema.pre('save', async function(next) {
+userSchema.pre("save", async function (next) {
   if (!this.matricule) {
-    let prefix = 'APP';
-    if (this.role === 'admin') prefix = 'ADM';
-    else if (this.role === 'formateur') prefix = 'FRM';
-    else if (this.role === 'centre') prefix = 'CTR';
-    
+    let prefix = "APP";
+    if (this.role === "admin") prefix = "ADM";
+    else if (this.role === "formateur") prefix = "FRM";
+    else if (this.role === "centre") prefix = "CTR";
+
     const year = new Date().getFullYear();
-    const count = await mongoose.model('User').countDocuments({ matricule: { $regex: `^${prefix}${year}` } });
-    this.matricule = `${prefix}${year}${String(count + 1).padStart(4, '0')}`;
+    const count = await mongoose
+      .model("User")
+      .countDocuments({ matricule: { $regex: `^${prefix}${year}` } });
+    this.matricule = `${prefix}${year}${String(count + 1).padStart(4, "0")}`;
     console.log(`📝 Matricule généré pour ${this.role}: ${this.matricule}`);
   }
   next();
 });
-app.use(cors({
-  origin: ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:5173'],
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
-}));
-const User = mongoose.model('User', userSchema);
+app.use(
+  cors({
+    origin: [
+      "http://localhost:3000",
+      "http://localhost:3001",
+      "http://localhost:5173",
+    ],
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  }),
+);
+const User = mongoose.model("User", userSchema);
 
 // ============ AUTRES MODÈLES ============
-const ChatHistory = mongoose.model('ChatHistory', new mongoose.Schema({
-  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  messages: [{ role: String, content: String, timestamp: Date }],
-  createdAt: { type: Date, default: Date.now }
-}));
+const ChatHistory = mongoose.model(
+  "ChatHistory",
+  new mongoose.Schema({
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+    messages: [{ role: String, content: String, timestamp: Date }],
+    createdAt: { type: Date, default: Date.now },
+  }),
+);
 
-const Formation = mongoose.model('Formation', new mongoose.Schema({
-  titre: { type: String, required: true },
-  description: { type: String, default: '' },
-  domaine: { type: String, default: '' },
-  duree: { type: String, default: '' },
-  prix: { type: String, default: 'Gratuit' },
-  niveau: { type: String, default: 'debutant' },
-  prerequis: { type: String, default: '' },
-  objectifs: { type: String, default: '' },
-  contenu: { type: String, default: '' },
-  tags: { type: String, default: '' },
-  placesDisponibles: { type: Number, default: 50 },
-  formateur: { type: String, default: '' },
-  dateDebut: { type: Date, default: null },
-  dateFin: { type: Date, default: null },
-  horaire: { type: String, default: '' },
-  image: { type: String, default: '' },
-  certificat: { type: Boolean, default: false },
-  statut: { type: String, default: 'actif' },
-  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-  createdAt: { type: Date, default: Date.now },
-  updatedAt: { type: Date, default: Date.now }
-}));
+const Formation = mongoose.model(
+  "Formation",
+  new mongoose.Schema({
+    titre: { type: String, required: true },
+    description: { type: String, default: "" },
+    domaine: { type: String, default: "" },
+    duree: { type: String, default: "" },
+    prix: { type: String, default: "Gratuit" },
+    niveau: { type: String, default: "debutant" },
+    prerequis: { type: String, default: "" },
+    objectifs: { type: String, default: "" },
+    contenu: { type: String, default: "" },
+    tags: { type: String, default: "" },
+    placesDisponibles: { type: Number, default: 50 },
+    formateur: { type: String, default: "" },
+    dateDebut: { type: Date, default: null },
+    dateFin: { type: Date, default: null },
+    horaire: { type: String, default: "" },
+    image: { type: String, default: "" },
+    certificat: { type: Boolean, default: false },
+    statut: { type: String, default: "actif" },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  }),
+);
 
-const Inscription = mongoose.model('Inscription', new mongoose.Schema({
-  apprenantId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-  formationId: { type: mongoose.Schema.Types.ObjectId, ref: "Formation" },
-  formationTitre: String,
-  formationDomaine: String,
-  statut: { type: String, enum: ["en_attente", "confirmee", "refusee"], default: "en_attente" }
-}, { timestamps: true }));
+const Inscription = mongoose.model(
+  "Inscription",
+  new mongoose.Schema(
+    {
+      apprenantId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+      formationId: { type: mongoose.Schema.Types.ObjectId, ref: "Formation" },
+      formationTitre: String,
+      formationDomaine: String,
+      statut: {
+        type: String,
+        enum: ["en_attente", "confirmee", "refusee"],
+        default: "en_attente",
+      },
+    },
+    { timestamps: true },
+  ),
+);
 
-const Notification = mongoose.model('Notification', new mongoose.Schema({
-  userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-  type: String,
-  title: String,
-  message: String,
-  data: Object,
-  read: { type: Boolean, default: false },
-  createdAt: { type: Date, default: Date.now }
-}));
+const Notification = mongoose.model(
+  "Notification",
+  new mongoose.Schema({
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    type: String,
+    title: String,
+    message: String,
+    data: Object,
+    read: { type: Boolean, default: false },
+    createdAt: { type: Date, default: Date.now },
+  }),
+);
 
 // ============ MIDDLEWARES ============
 const authMiddleware = (req, res, next) => {
-  const token = req.headers.authorization?.split(' ')[1];
-  if (!token) return res.status(401).json({ success: false, message: 'Token manquant' });
+  const token = req.headers.authorization?.split(" ")[1];
+  if (!token)
+    return res.status(401).json({ success: false, message: "Token manquant" });
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret_key_2026');
+    const decoded = jwt.verify(
+      token,
+      process.env.JWT_SECRET || "secret_key_2026",
+    );
     req.userId = decoded.userId;
     req.userRole = decoded.role;
     req.userFormateurType = decoded.formateurType;
     next();
   } catch (err) {
-    return res.status(401).json({ success: false, message: 'Token invalide' });
+    return res.status(401).json({ success: false, message: "Token invalide" });
   }
 };
 
 const adminMiddleware = (req, res, next) => {
-  if (req.userRole !== 'admin') return res.status(403).json({ success: false, message: 'Admin requis' });
+  if (req.userRole !== "admin")
+    return res.status(403).json({ success: false, message: "Admin requis" });
   next();
 };
 
 const upload = multer({ storage: multer.memoryStorage() });
-const uploadAvatar = multer({ dest: 'uploads/avatars/' });
+const uploadAvatar = multer({ dest: "uploads/avatars/" });
 
 // ============ CONNEXION MONGODB ============
-mongoose.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/gestion_utilisateurs')
+mongoose
+  .connect(
+    process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/gestion_utilisateurs",
+  )
   .then(() => {
-    console.log('✅ MongoDB connecté');
+    console.log("✅ MongoDB connecté");
     fixAdminEmail();
   })
-  .catch(err => console.error('❌ MongoDB error:', err.message));
+  .catch((err) => console.error("❌ MongoDB error:", err.message));
 
 const fixAdminEmail = async () => {
   try {
-    const admin = await User.findOne({ role: 'admin' });
-    if (admin && admin.email === 'admin@algerieposte.dz') {
-      admin.email = 'mounaxnadjat@gmail.com';
+    const admin = await User.findOne({ role: "admin" });
+    if (admin && admin.email === "admin@algerieposte.dz") {
+      admin.email = "mounaxnadjat@gmail.com";
       await admin.save();
-      console.log('✅ Email administrateur corrigé automatiquement');
+      console.log("✅ Email administrateur corrigé automatiquement");
     }
   } catch (error) {
-    console.error('❌ Erreur correction email admin:', error.message);
+    console.error("❌ Erreur correction email admin:", error.message);
   }
 };
 
 // ============ ROUTES DE TEST ============
-app.get('/', (req, res) => res.json({ status: 'online' }));
-app.get('/api/test', (req, res) => res.json({ message: 'API OK' }));
+app.get("/", (req, res) => res.json({ status: "online" }));
+app.get("/api/test", (req, res) => res.json({ message: "API OK" }));
 
 // ============ ROUTES D'AUTHENTIFICATION ============
-app.post('/api/auth/setup-admin', async (req, res) => {
+app.post("/api/auth/setup-admin", async (req, res) => {
   try {
-    const adminExists = await User.findOne({ role: 'admin' });
-    if (adminExists) return res.json({ success: true, message: 'Admin existe', credentials: { matricule: adminExists.matricule, password: 'admin123' } });
-    
-    const hashedPassword = await bcrypt.hash('admin123', 10);
+    const adminExists = await User.findOne({ role: "admin" });
+    if (adminExists)
+      return res.json({
+        success: true,
+        message: "Admin existe",
+        credentials: { matricule: adminExists.matricule, password: "admin123" },
+      });
+
+    const hashedPassword = await bcrypt.hash("admin123", 10);
     const admin = new User({
-      nom: 'Administrateur',
-      prenom: 'Super',
-      email: 'mounaxnadjat@gmail.com',
-      telephone: '021000000',
+      nom: "Administrateur",
+      prenom: "Super",
+      email: "mounaxnadjat@gmail.com",
+      telephone: "021000000",
       password: hashedPassword,
-      role: 'admin',
+      role: "admin",
       isActive: true,
       isEmailValidated: true,
-      status: 'active'
+      status: "active",
     });
     await admin.save();
-    res.json({ success: true, message: '✅ Admin créé', credentials: { matricule: admin.matricule, password: 'admin123' } });
+    res.json({
+      success: true,
+      message: "✅ Admin créé",
+      credentials: { matricule: admin.matricule, password: "admin123" },
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
-app.post('/api/auth/login', async (req, res) => {
+app.post("/api/auth/login", async (req, res) => {
   try {
     const { matricule, password } = req.body;
-    console.log('🔐 Tentative:', matricule);
-    
+    console.log("🔐 Tentative:", matricule);
+
     const user = await User.findOne({ matricule });
-    if (!user) return res.status(401).json({ success: false, message: 'Matricule ou mot de passe incorrect' });
-    if (!user.isEmailValidated) return res.status(403).json({ success: false, message: '❌ Veuillez valider votre email', code: 'EMAIL_NOT_VALIDATED' });
-    if (!user.isActive) return res.status(403).json({ success: false, message: '⏳ Compte en attente d\'activation', code: 'PENDING_APPROVAL' });
-    
+    if (!user)
+      return res.status(401).json({
+        success: false,
+        message: "Matricule ou mot de passe incorrect",
+      });
+    if (!user.isEmailValidated)
+      return res.status(403).json({
+        success: false,
+        message: "❌ Veuillez valider votre email",
+        code: "EMAIL_NOT_VALIDATED",
+      });
+    if (!user.isActive)
+      return res.status(403).json({
+        success: false,
+        message: "⏳ Compte en attente d'activation",
+        code: "PENDING_APPROVAL",
+      });
+
     const isValid = await bcrypt.compare(password, user.password);
-    if (!isValid) return res.status(401).json({ success: false, message: 'Matricule ou mot de passe incorrect' });
-    
-    const token = jwt.sign({ userId: user._id, role: user.role, formateurType: user.formateurType }, process.env.JWT_SECRET || 'secret_key_2026', { expiresIn: '7d' });
+    if (!isValid)
+      return res.status(401).json({
+        success: false,
+        message: "Matricule ou mot de passe incorrect",
+      });
+
+    const token = jwt.sign(
+      { userId: user._id, role: user.role, formateurType: user.formateurType },
+      process.env.JWT_SECRET || "secret_key_2026",
+      { expiresIn: "7d" },
+    );
     user.lastLogin = new Date();
     await user.save();
-    
-    res.json({ success: true, token, user: { id: user._id, nom: user.nom, prenom: user.prenom, nomEtablissement: user.nomEtablissement, matricule: user.matricule, email: user.email, role: user.role, formateurType: user.formateurType, isActive: user.isActive, isEmailValidated: user.isEmailValidated } });
+
+    res.json({
+      success: true,
+      token,
+      user: {
+        id: user._id,
+        nom: user.nom,
+        prenom: user.prenom,
+        nomEtablissement: user.nomEtablissement,
+        matricule: user.matricule,
+        email: user.email,
+        role: user.role,
+        formateurType: user.formateurType,
+        isActive: user.isActive,
+        isEmailValidated: user.isEmailValidated,
+      },
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
 // ============ ROUTE DE VALIDATION D'EMAIL ============
-app.get('/api/auth/validate-account', async (req, res) => {
+app.get("/api/auth/validate-account", async (req, res) => {
   try {
     const { email, token } = req.query;
-    
+
     console.log(`🔍 Tentative validation: ${email}`);
-    
+
     if (!email || !token) {
-      return res.redirect(`${process.env.FRONTEND_URL}/validate-account?error=invalid_link`);
+      return res.redirect(
+        `${process.env.FRONTEND_URL}/validate-account?error=invalid_link`,
+      );
     }
-    
-    try { 
-      jwt.verify(token, process.env.JWT_SECRET || 'secret_key_2026'); 
-    } catch (err) { 
-      return res.redirect(`${process.env.FRONTEND_URL}/validate-account?error=expired_link`); 
+
+    try {
+      jwt.verify(token, process.env.JWT_SECRET || "secret_key_2026");
+    } catch (err) {
+      return res.redirect(
+        `${process.env.FRONTEND_URL}/validate-account?error=expired_link`,
+      );
     }
-    
+
     const user = await User.findOne({ email, validationToken: token });
     if (!user) {
-      return res.redirect(`${process.env.FRONTEND_URL}/validate-account?error=user_not_found`);
+      return res.redirect(
+        `${process.env.FRONTEND_URL}/validate-account?error=user_not_found`,
+      );
     }
-    
+
     if (user.isEmailValidated) {
-      return res.redirect(`${process.env.FRONTEND_URL}/validate-account?error=already_validated`);
+      return res.redirect(
+        `${process.env.FRONTEND_URL}/validate-account?error=already_validated`,
+      );
     }
-    
+
     user.isEmailValidated = true;
-    user.status = 'pending_approval';
+    user.status = "pending_approval";
     user.validationToken = null;
     await user.save();
-    
+
     console.log(`✅ Email validé: ${user.email}`);
-    
+
     // Notifier les admins
-    const admins = await User.find({ role: 'admin' });
+    const admins = await User.find({ role: "admin" });
     for (const admin of admins) {
-      await emailService.sendEmail(admin.email, `🔔 ${user.prenom || user.nomEtablissement} a validé son email`, `
+      await emailService.sendEmail(
+        admin.email,
+        `🔔 ${user.prenom || user.nomEtablissement} a validé son email`,
+        `
         <h2>Nouvel utilisateur à activer</h2>
-        <p><strong>${user.prenom} ${user.nom}${user.nomEtablissement ? ' (' + user.nomEtablissement + ')' : ''}</strong></p>
+        <p><strong>${user.prenom} ${user.nom}${user.nomEtablissement ? " (" + user.nomEtablissement + ")" : ""}</strong></p>
         <p>Matricule: ${user.matricule}</p>
         <p>Email: ${user.email}</p>
-        <p>Rôle: ${user.role === 'centre' ? 'Centre de Formation' : user.role}</p>
+        <p>Rôle: ${user.role === "centre" ? "Centre de Formation" : user.role}</p>
         <a href="${process.env.FRONTEND_URL}/users">Activer maintenant</a>
-      `);
+      `,
+      );
     }
-    
-    res.redirect(`${process.env.FRONTEND_URL}/validate-account?success=true&email=${encodeURIComponent(user.email)}&matricule=${user.matricule}`);
+
+    res.redirect(
+      `${process.env.FRONTEND_URL}/validate-account?success=true&email=${encodeURIComponent(user.email)}&matricule=${user.matricule}`,
+    );
   } catch (error) {
-    console.error('❌ Erreur validation:', error);
-    res.redirect(`${process.env.FRONTEND_URL}/validate-account?error=server_error`);
+    console.error("❌ Erreur validation:", error);
+    res.redirect(
+      `${process.env.FRONTEND_URL}/validate-account?error=server_error`,
+    );
   }
 });
 
 // ============ ADMIN ACTIVE UN COMPTE ============
-app.put('/api/admin/activate-user/:userId', authMiddleware, adminMiddleware, async (req, res) => {
-  try {
-    const { userId } = req.params;
-    const user = await User.findById(userId);
-    if (!user) return res.status(404).json({ success: false, message: 'Utilisateur non trouvé' });
-    if (!user.isEmailValidated) return res.status(400).json({ success: false, message: 'Email non validé' });
-    if (user.isActive) return res.status(400).json({ success: false, message: 'Déjà activé' });
-    
-    user.isActive = true;
-    user.status = 'active';
-    await user.save();
-    
-    await emailService.sendAccountActivatedEmail(user);
-    
-    res.json({ success: true, message: 'Compte activé avec succès' });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-});
+app.put(
+  "/api/admin/activate-user/:userId",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    try {
+      const { userId } = req.params;
+      const user = await User.findById(userId);
+      if (!user)
+        return res
+          .status(404)
+          .json({ success: false, message: "Utilisateur non trouvé" });
+      if (!user.isEmailValidated)
+        return res
+          .status(400)
+          .json({ success: false, message: "Email non validé" });
+      if (user.isActive)
+        return res.status(400).json({ success: false, message: "Déjà activé" });
+
+      user.isActive = true;
+      user.status = "active";
+      await user.save();
+
+      await emailService.sendAccountActivatedEmail(user);
+
+      res.json({ success: true, message: "Compte activé avec succès" });
+    } catch (error) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  },
+);
 
 // ============ ROUTES UTILISATEURS ============
-app.get('/api/users', authMiddleware, adminMiddleware, async (req, res) => {
-  const users = await User.find({}).select('-password').sort({ createdAt: -1 });
+app.get("/api/users", authMiddleware, adminMiddleware, async (req, res) => {
+  const users = await User.find({}).select("-password").sort({ createdAt: -1 });
   res.json({ success: true, data: users, total: users.length });
 });
 
-app.put('/api/users/:userId/status', authMiddleware, adminMiddleware, async (req, res) => {
-  const { status } = req.body;
-  const isActive = status === 'actif' || status === 'active';
-  const user = await User.findByIdAndUpdate(req.params.userId, { isActive, status: isActive ? 'active' : 'inactive', updatedAt: new Date() }, { new: true }).select('-password');
-  res.json({ success: true, message: `Compte ${isActive ? 'activé' : 'désactivé'}`, data: { id: user._id, isActive: user.isActive } });
-});
+app.put(
+  "/api/users/:userId/status",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    const { status } = req.body;
+    const isActive = status === "actif" || status === "active";
+    const user = await User.findByIdAndUpdate(
+      req.params.userId,
+      {
+        isActive,
+        status: isActive ? "active" : "inactive",
+        updatedAt: new Date(),
+      },
+      { new: true },
+    ).select("-password");
+    res.json({
+      success: true,
+      message: `Compte ${isActive ? "activé" : "désactivé"}`,
+      data: { id: user._id, isActive: user.isActive },
+    });
+  },
+);
 
-app.put('/api/users/:userId/reset-password', authMiddleware, async (req, res) => {
-  const { newPassword } = req.body;
-  const user = await User.findById(req.params.userId);
-  if (!user) return res.status(404).json({ success: false, message: 'Utilisateur non trouvé' });
-  user.password = await bcrypt.hash(newPassword, 10);
-  await user.save();
-  res.json({ success: true, message: 'Mot de passe réinitialisé' });
-});
+app.put(
+  "/api/users/:userId/reset-password",
+  authMiddleware,
+  async (req, res) => {
+    const { newPassword } = req.body;
+    const user = await User.findById(req.params.userId);
+    if (!user)
+      return res
+        .status(404)
+        .json({ success: false, message: "Utilisateur non trouvé" });
+    user.password = await bcrypt.hash(newPassword, 10);
+    await user.save();
+    res.json({ success: true, message: "Mot de passe réinitialisé" });
+  },
+);
 
-app.delete('/api/users/:id', authMiddleware, adminMiddleware, async (req, res) => {
-  await User.findByIdAndDelete(req.params.id);
-  res.json({ success: true, message: 'Utilisateur supprimé' });
-});
+app.delete(
+  "/api/users/:id",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    await User.findByIdAndDelete(req.params.id);
+    res.json({ success: true, message: "Utilisateur supprimé" });
+  },
+);
 
 // ============ ROUTES D'IMPORT BATCH (AVEC SUPPORT CENTRE) ============
-app.post('/api/users/import-batch', authMiddleware, adminMiddleware, async (req, res) => {
-  const { users } = req.body;
-  const created = [], errors = [];
-  
-  for (const u of users) {
-    try {
-      if (await User.findOne({ email: u.email })) {
-        errors.push({ email: u.email, error: 'Déjà existant' });
-        continue;
+app.post(
+  "/api/users/import-batch",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    const { users } = req.body;
+    const created = [],
+      errors = [];
+
+    for (const u of users) {
+      try {
+        if (await User.findOne({ email: u.email })) {
+          errors.push({ email: u.email, error: "Déjà existant" });
+          continue;
+        }
+
+        const password =
+          Math.random().toString(36).slice(-8) +
+          Math.floor(Math.random() * 1000);
+        const token = jwt.sign(
+          { email: u.email },
+          process.env.JWT_SECRET || "secret_key_2026",
+          { expiresIn: "7d" },
+        );
+
+        let userData = {
+          ...u,
+          password: await bcrypt.hash(password, 10),
+          validationToken: token,
+        };
+
+        // Pour les centres, pas de nom/prénom
+        if (u.role === "centre") {
+          userData.nom = "";
+          userData.prenom = "";
+        }
+
+        const newUser = new User(userData);
+        await newUser.save();
+        await emailService.sendWelcomeValidationEmail(newUser, password);
+        created.push({
+          email: u.email,
+          matricule: newUser.matricule,
+          temporaryPassword: password,
+        });
+      } catch (err) {
+        errors.push({ email: u.email, error: err.message });
       }
-      
-      const password = Math.random().toString(36).slice(-8) + Math.floor(Math.random() * 1000);
-      const token = jwt.sign({ email: u.email }, process.env.JWT_SECRET || 'secret_key_2026', { expiresIn: '7d' });
-      
-      let userData = { ...u, password: await bcrypt.hash(password, 10), validationToken: token };
-      
-      // Pour les centres, pas de nom/prénom
-      if (u.role === 'centre') {
-        userData.nom = '';
-        userData.prenom = '';
-      }
-      
-      const newUser = new User(userData);
-      await newUser.save();
-      await emailService.sendWelcomeValidationEmail(newUser, password);
-      created.push({ email: u.email, matricule: newUser.matricule, temporaryPassword: password });
-    } catch (err) {
-      errors.push({ email: u.email, error: err.message });
     }
-  }
-  res.json({ success: true, message: `${created.length} créé(s), ${errors.length} erreur(s)`, data: { created, errors } });
-});
+    res.json({
+      success: true,
+      message: `${created.length} créé(s), ${errors.length} erreur(s)`,
+      data: { created, errors },
+    });
+  },
+);
 
 // ============ ROUTES PROFIL UTILISATEUR ============
-app.get('/api/users/profile', authMiddleware, async (req, res) => {
+app.get("/api/users/profile", authMiddleware, async (req, res) => {
   try {
-    const user = await User.findById(req.userId).select('-password');
-    if (!user) return res.status(404).json({ success: false, message: 'Utilisateur non trouvé' });
+    const user = await User.findById(req.userId).select("-password");
+    if (!user)
+      return res
+        .status(404)
+        .json({ success: false, message: "Utilisateur non trouvé" });
     res.json({ success: true, data: user });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
-app.put('/api/users/profile', authMiddleware, async (req, res) => {
+app.put("/api/users/profile", authMiddleware, async (req, res) => {
   try {
     const userId = req.userId;
     const updateData = req.body;
-    
-    const allowedFields = ['prenom', 'nom', 'nomEtablissement', 'telephone', 'adresse', 'dateNaissance', 'sexe', 'avatar'];
+
+    const allowedFields = [
+      "prenom",
+      "nom",
+      "nomEtablissement",
+      "telephone",
+      "adresse",
+      "dateNaissance",
+      "sexe",
+      "avatar",
+    ];
     const cleanData = {};
-    
+
     for (const field of allowedFields) {
       if (updateData[field] !== undefined) {
         cleanData[field] = updateData[field];
       }
     }
-    
+
     cleanData.updatedAt = new Date();
-    
-    const user = await User.findByIdAndUpdate(userId, cleanData, { new: true, runValidators: true }).select('-password');
-    
-    res.json({ success: true, message: 'Profil mis à jour avec succès', data: user });
+
+    const user = await User.findByIdAndUpdate(userId, cleanData, {
+      new: true,
+      runValidators: true,
+    }).select("-password");
+
+    res.json({
+      success: true,
+      message: "Profil mis à jour avec succès",
+      data: user,
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
-app.put('/api/users/change-password', authMiddleware, async (req, res) => {
+app.put("/api/users/change-password", authMiddleware, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
-    
+
     if (!currentPassword || !newPassword) {
-      return res.status(400).json({ success: false, message: 'Veuillez fournir votre mot de passe actuel et le nouveau mot de passe' });
+      return res.status(400).json({
+        success: false,
+        message:
+          "Veuillez fournir votre mot de passe actuel et le nouveau mot de passe",
+      });
     }
-    
+
     if (newPassword.length < 6) {
-      return res.status(400).json({ success: false, message: 'Le nouveau mot de passe doit contenir au moins 6 caractères' });
+      return res.status(400).json({
+        success: false,
+        message: "Le nouveau mot de passe doit contenir au moins 6 caractères",
+      });
     }
-    
+
     const user = await User.findById(req.userId);
-    if (!user) return res.status(404).json({ success: false, message: 'Utilisateur non trouvé' });
-    
+    if (!user)
+      return res
+        .status(404)
+        .json({ success: false, message: "Utilisateur non trouvé" });
+
     const isValid = await bcrypt.compare(currentPassword, user.password);
-    if (!isValid) return res.status(401).json({ success: false, message: 'Mot de passe actuel incorrect' });
-    
+    if (!isValid)
+      return res
+        .status(401)
+        .json({ success: false, message: "Mot de passe actuel incorrect" });
+
     user.password = await bcrypt.hash(newPassword, 10);
     user.updatedAt = new Date();
     await user.save();
-    
-    res.json({ success: true, message: 'Mot de passe modifié avec succès' });
+
+    res.json({ success: true, message: "Mot de passe modifié avec succès" });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
 // ============ ROUTES FORMATIONS ============
-app.get('/api/formations', async (req, res) => {
+app.get("/api/formations", async (req, res) => {
   try {
     const formations = await Formation.find().sort({ createdAt: -1 });
     res.json({ success: true, data: formations });
@@ -548,33 +783,36 @@ app.get('/api/formations', async (req, res) => {
   }
 });
 
-app.get('/api/formations/:id', async (req, res) => {
+app.get("/api/formations/:id", async (req, res) => {
   try {
     const formation = await Formation.findById(req.params.id);
-    if (!formation) return res.status(404).json({ success: false, message: 'Formation non trouvée' });
+    if (!formation)
+      return res
+        .status(404)
+        .json({ success: false, message: "Formation non trouvée" });
     res.json({ success: true, data: formation });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
-app.post('/api/formations', authMiddleware, async (req, res) => {
+app.post("/api/formations", authMiddleware, async (req, res) => {
   try {
     const data = req.body;
-    
+
     const cleanString = (value) => {
-      if (!value) return '';
-      if (Array.isArray(value)) return value.join(', ');
+      if (!value) return "";
+      if (Array.isArray(value)) return value.join(", ");
       return String(value);
     };
-    
+
     const formation = new Formation({
       titre: cleanString(data.titre),
       description: cleanString(data.description),
       domaine: cleanString(data.domaine || data.categorie),
       duree: cleanString(data.duree),
-      prix: cleanString(data.prix) || 'Gratuit',
-      niveau: cleanString(data.niveau) || 'debutant',
+      prix: cleanString(data.prix) || "Gratuit",
+      niveau: cleanString(data.niveau) || "debutant",
       prerequis: cleanString(data.prerequis),
       objectifs: cleanString(data.objectifs),
       contenu: cleanString(data.contenu),
@@ -585,35 +823,53 @@ app.post('/api/formations', authMiddleware, async (req, res) => {
       dateFin: data.dateFin ? new Date(data.dateFin) : null,
       horaire: cleanString(data.horaire),
       image: cleanString(data.image),
-      certificat: data.certificat === true || data.certificat === 'true',
-      statut: cleanString(data.statut) || 'actif',
-      createdBy: req.userId
+      certificat: data.certificat === true || data.certificat === "true",
+      statut: cleanString(data.statut) || "actif",
+      createdBy: req.userId,
     });
-    
+
     await formation.save();
-    res.json({ success: true, message: 'Formation créée avec succès', data: formation });
+    res.json({
+      success: true,
+      message: "Formation créée avec succès",
+      data: formation,
+    });
   } catch (error) {
-    console.error('❌ Erreur création formation:', error);
+    console.error("❌ Erreur création formation:", error);
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
-app.put('/api/formations/:id', authMiddleware, async (req, res) => {
+app.put("/api/formations/:id", authMiddleware, async (req, res) => {
   try {
     const updateData = { ...req.body, updatedAt: new Date() };
-    const formation = await Formation.findByIdAndUpdate(req.params.id, updateData, { new: true });
-    if (!formation) return res.status(404).json({ success: false, message: 'Formation non trouvée' });
-    res.json({ success: true, message: 'Formation mise à jour', data: formation });
+    const formation = await Formation.findByIdAndUpdate(
+      req.params.id,
+      updateData,
+      { new: true },
+    );
+    if (!formation)
+      return res
+        .status(404)
+        .json({ success: false, message: "Formation non trouvée" });
+    res.json({
+      success: true,
+      message: "Formation mise à jour",
+      data: formation,
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
-app.delete('/api/formations/:id', authMiddleware, async (req, res) => {
+app.delete("/api/formations/:id", authMiddleware, async (req, res) => {
   try {
     const formation = await Formation.findByIdAndDelete(req.params.id);
-    if (!formation) return res.status(404).json({ success: false, message: 'Formation non trouvée' });
-    res.json({ success: true, message: 'Formation supprimée' });
+    if (!formation)
+      return res
+        .status(404)
+        .json({ success: false, message: "Formation non trouvée" });
+    res.json({ success: true, message: "Formation supprimée" });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -623,17 +879,22 @@ app.delete('/api/formations/:id', authMiddleware, async (req, res) => {
 app.use("/api/cahier-suivi", authMiddleware, cahierSuiviRoutes);
 
 // ============ ROUTES NOTIFICATIONS ============
-app.get('/api/notifications', authMiddleware, async (req, res) => {
+app.get("/api/notifications", authMiddleware, async (req, res) => {
   try {
-    const notifications = await Notification.find({ userId: req.userId }).sort({ createdAt: -1 }).limit(50);
-    const unreadCount = await Notification.countDocuments({ userId: req.userId, read: false });
+    const notifications = await Notification.find({ userId: req.userId })
+      .sort({ createdAt: -1 })
+      .limit(50);
+    const unreadCount = await Notification.countDocuments({
+      userId: req.userId,
+      read: false,
+    });
     res.json({ success: true, data: notifications, unreadCount });
   } catch (error) {
     res.json({ success: true, data: [], unreadCount: 0 });
   }
 });
 
-app.put('/api/notifications/:id/read', authMiddleware, async (req, res) => {
+app.put("/api/notifications/:id/read", authMiddleware, async (req, res) => {
   try {
     await Notification.findByIdAndUpdate(req.params.id, { read: true });
     res.json({ success: true });
@@ -642,9 +903,12 @@ app.put('/api/notifications/:id/read', authMiddleware, async (req, res) => {
   }
 });
 
-app.put('/api/notifications/read-all', authMiddleware, async (req, res) => {
+app.put("/api/notifications/read-all", authMiddleware, async (req, res) => {
   try {
-    await Notification.updateMany({ userId: req.userId, read: false }, { read: true });
+    await Notification.updateMany(
+      { userId: req.userId, read: false },
+      { read: true },
+    );
     res.json({ success: true });
   } catch (error) {
     res.json({ success: false });
@@ -652,71 +916,79 @@ app.put('/api/notifications/read-all', authMiddleware, async (req, res) => {
 });
 
 // ============ ROUTES STATISTIQUES ============
-app.get('/api/users/stats', authMiddleware, adminMiddleware, async (req, res) => {
-  res.json({ success: true, data: {
-    total: await User.countDocuments(),
-    apprenants: await User.countDocuments({ role: 'apprenant' }),
-    formateurs: await User.countDocuments({ role: 'formateur' }),
-    centres: await User.countDocuments({ role: 'centre' }),
-    admins: await User.countDocuments({ role: 'admin' }),
-    actifs: await User.countDocuments({ isActive: true })
-  } });
-});
-app.get('/api/users/profile', authMiddleware, async (req, res) => {
+app.get(
+  "/api/users/stats",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    res.json({
+      success: true,
+      data: {
+        total: await User.countDocuments(),
+        apprenants: await User.countDocuments({ role: "apprenant" }),
+        formateurs: await User.countDocuments({ role: "formateur" }),
+        centres: await User.countDocuments({ role: "centre" }),
+        admins: await User.countDocuments({ role: "admin" }),
+        actifs: await User.countDocuments({ isActive: true }),
+      },
+    });
+  },
+);
+app.get("/api/users/profile", authMiddleware, async (req, res) => {
   try {
-    const user = await User.findById(req.userId).select('-password');
+    const user = await User.findById(req.userId).select("-password");
     res.json({ success: true, data: user });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 // ============ ROUTE DE VALIDATION DIRECTE (POST) ============
-app.post('/api/auth/validate-account-direct', async (req, res) => {
+app.post("/api/auth/validate-account-direct", async (req, res) => {
   try {
     const { email, token } = req.body;
-    
+
     console.log(`📝 Validation directe: ${email}`);
-    
+
     // Vérifier si l'utilisateur existe
     const user = await User.findOne({ email });
     if (!user) {
-      return res.status(404).json({ 
-        success: false, 
-        error: 'user_not_found', 
-        message: 'Utilisateur non trouvé' 
+      return res.status(404).json({
+        success: false,
+        error: "user_not_found",
+        message: "Utilisateur non trouvé",
       });
     }
-    
+
     // Vérifier si déjà validé
     if (user.isEmailValidated) {
-      return res.status(200).json({ 
-        success: false, 
-        error: 'already_validated', 
-        message: 'Email déjà validé',
+      return res.status(200).json({
+        success: false,
+        error: "already_validated",
+        message: "Email déjà validé",
         matricule: user.matricule,
-        name: `${user.prenom} ${user.nom}`
+        name: `${user.prenom} ${user.nom}`,
       });
     }
-    
+
     // Vérifier le token
     if (user.validationToken !== token) {
-      return res.status(400).json({ 
-        success: false, 
-        error: 'invalid_token', 
-        message: 'Token invalide' 
+      return res.status(400).json({
+        success: false,
+        error: "invalid_token",
+        message: "Token invalide",
       });
     }
-    
+
     // Valider l'email
     user.isEmailValidated = true;
-    user.status = 'pending_approval';
+    user.status = "pending_approval";
     user.validationToken = null;
     await user.save();
-    
+
     console.log(`✅ Email validé: ${user.email}`);
-    
+
     // Notifier les admins
-    const admins = await User.find({ role: 'admin' });
+    const admins = await User.find({ role: "admin" });
     for (const admin of admins) {
       try {
         await emailService.sendEmail(
@@ -728,41 +1000,47 @@ app.post('/api/auth/validate-account-direct', async (req, res) => {
             <p>Matricule: ${user.matricule}</p>
             <p>Email: ${user.email}</p>
             <a href="${process.env.FRONTEND_URL}/users">Activer maintenant</a>
-          `
+          `,
         );
       } catch (err) {
         console.error(`Erreur envoi email à ${admin.email}:`, err.message);
       }
     }
-    
-    res.json({ 
-      success: true, 
-      matricule: user.matricule, 
+
+    res.json({
+      success: true,
+      matricule: user.matricule,
       name: `${user.prenom} ${user.nom}`,
-      message: 'Email validé avec succès'
+      message: "Email validé avec succès",
     });
-    
   } catch (error) {
-    console.error('❌ Erreur validation:', error);
-    res.status(500).json({ 
-      success: false, 
-      message: error.message 
+    console.error("❌ Erreur validation:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message,
     });
   }
 });
+// ============ ROUTES ============
+app.use("/api/affectations", authMiddleware, affectationsRoutes);
+app.use("/api/services", serviceRoutes);
+app.use("/api/bloc-notes", blocNoteRoutes);
+
 // ============ DÉMARRAGE ============
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
-  console.log('\n========================================');
+  console.log("\n========================================");
   console.log(`🚀 Serveur démarré sur http://localhost:${PORT}`);
-  console.log('========================================');
-  console.log('📋 COMPTES :');
-  console.log(`   👑 Admin:     ADMIN${new Date().getFullYear()}0001 / admin123`);
+  console.log("========================================");
+  console.log("📋 COMPTES :");
+  console.log(
+    `   👑 Admin:     ADMIN${new Date().getFullYear()}0001 / admin123`,
+  );
   console.log(`   📧 Email admin: mounaxnadjat@gmail.com`);
-  console.log('========================================');
-  console.log('📋 RÔLES DISPONIBLES :');
+  console.log("========================================");
+  console.log("📋 RÔLES DISPONIBLES :");
   console.log(`   👨‍🎓 Apprenant (APP)`);
   console.log(`   👨‍🏫 Formateur (FRM)`);
   console.log(`   🏢 Centre de Formation (CTR)`);
-  console.log('========================================\n');
+  console.log("========================================\n");
 });

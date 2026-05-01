@@ -139,9 +139,9 @@ const SidebarAdmin = ({ isOpen = true }) => {
       icon: LayoutGrid,
     },
     {
-      path: "/formations",
-      name: "Gestion formations",
-      icon: BookOpen,
+      path: "/services",
+      name: "Services",
+      icon: Briefcase,
     },
     {
       path: "/admin/Affectations",
@@ -152,11 +152,6 @@ const SidebarAdmin = ({ isOpen = true }) => {
       path: "/users",
       name: "Utilisateurs",
       icon: Users,
-    },
-    {
-      path: "/services",
-      name: "Services",
-      icon: Briefcase,
     },
     {
       path: "/statistiques",

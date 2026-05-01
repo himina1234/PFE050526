@@ -148,7 +148,7 @@ const SidebarApprenant = ({ isOpen = true }) => {
 
     {
       path: "/apprenant/mes-formations",
-      name: "Mes formations",
+      name: "Mon service",
       icon: BookOpen,
     },
     {
