@@ -26,21 +26,32 @@ const Login = () => {
       if (response.data.success) {
         const user = response.data.user;
         
-        // Déterminer le dashboard selon le rôle ET le type de formateur
+        // Déterminer le dashboard selon le rôle
         let redirectPath = '/';
         
         if (user.role === 'admin') {
           redirectPath = '/dashboard';
         } 
         else if (user.role === 'formateur') {
-          if (user.formateurType === 'enseignant') {
-            redirectPath = '/enseignant';
-          } else {
-            redirectPath = '/formateur';
-          }
+          redirectPath = '/formateur';
         } 
         else if (user.role === 'apprenant') {
           redirectPath = '/apprenant';
+        }
+        else if (user.role === 'centre') {
+          redirectPath = '/centre-dashboard';
+        }
+        
+        // Déterminer le nom d'affichage
+        let displayName = '';
+        let avatarIcon = '';
+        
+        if (user.role === 'centre') {
+          displayName = user.nomEtablissement || 'Centre de Formation';
+          avatarIcon = '🏢';
+        } else {
+          displayName = `${user.prenom || ''} ${user.nom || ''}`.trim() || 'Utilisateur';
+          avatarIcon = user.role === 'admin' ? '👑' : user.role === 'formateur' ? '🎓' : '👤';
         }
         
         // Stocker les informations utilisateur
@@ -49,18 +60,19 @@ const Login = () => {
           matricule: user.matricule,
           nom: user.nom,
           prenom: user.prenom,
+          nomEtablissement: user.nomEtablissement,
           role: user.role,
           formateurType: user.formateurType,
-          fullName: `${user.prenom} ${user.nom}`,
+          fullName: displayName,
           email: user.email,
           telephone: user.telephone,
-          avatar: user.avatar || (user.role === 'admin' ? '👑' : user.role === 'formateur' ? '🎓' : '👤')
+          avatar: user.avatar || avatarIcon
         };
         
         localStorage.setItem('currentUser', JSON.stringify(userForStorage));
         localStorage.setItem('token', response.data.token);
         
-        console.log('✅ Connexion réussie - Redirection vers:', redirectPath);
+        console.log('✅ Connexion réussie - Rôle:', user.role, '- Redirection vers:', redirectPath);
         navigate(redirectPath);
       }
     } catch (err) {
@@ -83,14 +95,25 @@ const Login = () => {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-blue-50 relative overflow-hidden">
+      {/* Background decorative elements */}
+      <div className="absolute inset-0 overflow-hidden">
+        <div className="absolute -top-40 -right-40 w-80 h-80 bg-blue-100 rounded-full opacity-30 blur-3xl"></div>
+        <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-purple-100 rounded-full opacity-30 blur-3xl"></div>
+      </div>
+
       <div className="relative z-10 w-full max-w-[420px] p-8 rounded-3xl bg-white border border-gray-200 shadow-xl mx-4">
         
         {/* Header */}
         <div className="text-center mb-8">
           <div className="flex flex-col items-center gap-3">
-            <div className="w-20 h-20 bg-gradient-to-br from-blue-600 to-blue-800 rounded-2xl flex items-center justify-center shadow-lg">
-              <span className="text-white font-black text-2xl">AP</span>
-            </div>
+            <img
+              src="/image/imag4.jpg"
+              alt="Algérie Poste Logo"
+              className="h-20 w-auto object-contain mb-2"
+              onError={(e) => {
+                e.target.src = "https://via.placeholder.com/80?text=AP";
+              }}
+            />
             <div className="flex flex-col">
               <span className="font-black text-2xl tracking-tighter text-blue-900 leading-none uppercase">
                 Algérie Poste
@@ -123,7 +146,7 @@ const Login = () => {
               value={matricule}
               onChange={(e) => setMatricule(e.target.value.toUpperCase())}
               className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 text-gray-900 placeholder-gray-400 focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
-              placeholder="Ex: ADMIN001 ou FRM20260001"
+              placeholder="Ex: ADMIN20260001, FRM20260001, APP20260001, CTR20260001"
               required
             />
           </div>
@@ -160,8 +183,7 @@ const Login = () => {
             )}
           </button>
         </form>
-
-        {/* Footer */}
+  {/* Footer */}
         <div className="mt-8 text-center border-t border-gray-100 pt-6">
           <p className="text-xs text-gray-400">
             © {new Date().getFullYear()} Algérie Poste - Plateforme de formation

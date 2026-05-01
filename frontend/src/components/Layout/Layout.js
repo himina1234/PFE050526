@@ -4,7 +4,7 @@ import { useSelector } from "react-redux";
 import { useUser } from "../context/UserContext";
 import SidebarAdmin from "./SidebarAdmin";
 import SidebarFormateur from "./SidebarFormateur";
-import SidebarFormateurEtab from "./SidebarFormateurEtab";
+import SidebarCentre from "./SidebarCentre";
 import SidebarApprenant from "./SidebarApprenant";
 import Header from "./Header";
 import ChatbotIntelligent from "../ChatbotIntelligent";
@@ -53,16 +53,21 @@ const Layout = ({ children }) => {
       );
     }
 
-    // ✅ Passer onToggle à chaque sidebar
+    // ✅ Sélection du sidebar selon le rôle
     if (userRole === "admin") {
       return <SidebarAdmin isOpen={sidebarOpen} onToggle={toggleSidebar} />;
-    } else if (userRole === "formateur") {
+    } 
+    else if (userRole === "formateur") {
       return <SidebarFormateur isOpen={sidebarOpen} onToggle={toggleSidebar} />;
-    } else if (userRole === "formateur-etab") {
-      return (
-        <SidebarFormateurEtab isOpen={sidebarOpen} onToggle={toggleSidebar} />
-      );
-    } else {
+    }
+    else if (userRole === "centre") {
+      return <SidebarCentre isOpen={sidebarOpen} onToggle={toggleSidebar} />;
+    }
+    else if (userRole === "apprenant") {
+      return <SidebarApprenant isOpen={sidebarOpen} onToggle={toggleSidebar} />;
+    }
+    else {
+      // Par défaut, afficher le sidebar apprenant
       return <SidebarApprenant isOpen={sidebarOpen} onToggle={toggleSidebar} />;
     }
   };
@@ -71,7 +76,6 @@ const Layout = ({ children }) => {
     <div className="flex h-screen bg-gray-100 overflow-hidden">
       {renderSidebar()}
       <div className="flex-1 flex flex-col transition-all duration-300">
-        {/* ✅ Passer les props au Header */}
         <Header onMenuClick={toggleSidebar} sidebarOpen={sidebarOpen} />
         <main className="flex-1 overflow-x-hidden overflow-y-auto bg-gray-100 p-6">
           {children}

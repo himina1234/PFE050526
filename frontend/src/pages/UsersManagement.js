@@ -1,9 +1,11 @@
-// src/pages/UsersManagement.js
+// src/pages/UsersManagement.js - Version CORRIGÉE (copiez-collez ce code)
+
 import React, { useState, useEffect } from 'react';
 import ImportExcel from '../components/Users/ImportExcel';
 import LoadingSpinner from '../components/Common/LoadingSpinner';
 import axios from 'axios';
 import * as XLSX from 'xlsx';
+
 import { saveAs } from 'file-saver';
 import { 
   Users, UserPlus, GraduationCap, Crown, Search, 
@@ -11,17 +13,87 @@ import {
   ChevronLeft, ChevronRight, Eye,
   Power, PowerOff, 
   ShieldCheck, ShieldAlert,
-  X, Filter, Check
+  X, Filter, Check, Building2, AlertTriangle
 } from 'lucide-react';
 
-// ✅ FONCTION getRoleBadge DÉFINIE EN DEHORS DU COMPOSANT
+// ✅ Configuration de l'API - CORRIGÉE
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+// ✅ IMPORTANT: BASE_URL doit être SANS /api
+const BASE_URL = 'http://localhost:5000';
+
+// ✅ Fonction getRoleBadge
 const getRoleBadge = (role) => {
   const badges = {
     admin: { icon: Crown, text: 'Admin', class: 'bg-red-500' },
     formateur: { icon: GraduationCap, text: 'Formateur', class: 'bg-blue-500' },
-    apprenant: { icon: Users, text: 'Apprenant', class: 'bg-emerald-500' }
+    apprenant: { icon: Users, text: 'Apprenant', class: 'bg-emerald-500' },
+    centre: { icon: Building2, text: 'Centre', class: 'bg-purple-500' }
   };
   return badges[role] || badges.apprenant;
+};
+
+// ✅ Fonction CORRIGÉE pour obtenir l'URL de l'avatar (comme dans Sidebar)
+const getAvatarUrl = (user) => {
+  if (!user) return null;
+  if (!user.avatar) return null;
+  
+  // Si c'est déjà une URL complète
+  if (user.avatar.startsWith('http://') || user.avatar.startsWith('https://')) {
+    return user.avatar;
+  }
+  
+  // Construire l'URL complète (comme dans Sidebar)
+  return `${BASE_URL}${user.avatar}`;
+};
+
+// ✅ Composant Avatar
+const UserAvatar = ({ user, size = 'md' }) => {
+  const [imageError, setImageError] = useState(false);
+  const avatarUrl = getAvatarUrl(user);
+  
+  const sizeClasses = {
+    sm: 'w-6 h-6 text-xs',
+    md: 'w-8 h-8 text-sm',
+    lg: 'w-10 h-10 text-base',
+    xl: 'w-12 h-12 text-lg'
+  };
+  
+  const getInitials = () => {
+    if (user.role === 'centre') {
+      return user.nomEtablissement?.charAt(0).toUpperCase() || 'C';
+    }
+    const firstInitial = user.prenom?.charAt(0).toUpperCase() || '';
+    const lastInitial = user.nom?.charAt(0).toUpperCase() || '';
+    return `${firstInitial}${lastInitial}` || '?';
+  };
+  
+  const getAvatarColor = () => {
+    const colors = {
+      admin: 'from-red-500 to-red-600',
+      formateur: 'from-blue-500 to-blue-600',
+      apprenant: 'from-emerald-500 to-emerald-600',
+      centre: 'from-purple-500 to-purple-600'
+    };
+    return colors[user.role] || 'from-gray-500 to-gray-600';
+  };
+  
+  if (avatarUrl && !imageError) {
+    return (
+      <img 
+        src={avatarUrl} 
+        alt={getInitials()}
+        className={`${sizeClasses[size]} rounded-lg object-cover bg-gray-100`}
+        onError={() => setImageError(true)}
+        loading="lazy"
+      />
+    );
+  }
+  
+  return (
+    <div className={`${sizeClasses[size]} bg-gradient-to-br ${getAvatarColor()} rounded-lg flex items-center justify-center text-white font-bold shadow-sm`}>
+      {getInitials()}
+    </div>
+  );
 };
 
 const UsersManagement = () => {
@@ -43,19 +115,14 @@ const UsersManagement = () => {
   const [activatingUser, setActivatingUser] = useState(null);
   const [currentAdmin, setCurrentAdmin] = useState(null);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
-  const [stats, setStats] = useState({
-    total: 0,
-    apprenants: 0,
-    formateurs: 0,
-    admins: 0,
-    active: 0,
-    inactive: 0,
-    emailValidated: 0,
-    pendingActivation: 0
-  });
+  const [deletingUser, setDeletingUser] = useState(null);
+  
+  const [selectedUsers, setSelectedUsers] = useState([]);
+  const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
+  const [isDeletingMultiple, setIsDeletingMultiple] = useState(false);
+  const [selectAll, setSelectAll] = useState(false);
 
   const itemsPerPage = 10;
-  const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
   const getAuthToken = () => localStorage.getItem('token');
   const getAuthHeaders = () => ({ headers: { 'Authorization': `Bearer ${getAuthToken()}` } });
@@ -70,6 +137,14 @@ const UsersManagement = () => {
     filterUsers();
   }, [searchTerm, roleFilter, statusFilter, validationFilter, users]);
 
+  useEffect(() => {
+    if (selectAll) {
+      setSelectedUsers(currentUsers.map(user => user.id || user._id));
+    } else {
+      setSelectedUsers([]);
+    }
+  }, [selectAll, currentPage, filteredUsers]);
+
   const loadUsers = async () => {
     setIsLoading(true);
     const token = getAuthToken();
@@ -82,8 +157,8 @@ const UsersManagement = () => {
     try {
       const response = await axios.get(`${API_URL}/users`, getAuthHeaders());
       if (response.data.success) {
-        setUsers(response.data.data);
-        calculateStats(response.data.data);
+        const nonAdminUsers = response.data.data.filter(user => user.role !== 'admin');
+        setUsers(nonAdminUsers);
       }
     } catch (err) {
       console.error('Erreur:', err);
@@ -99,19 +174,6 @@ const UsersManagement = () => {
     }
   };
 
-  const calculateStats = (usersData) => {
-    setStats({
-      total: usersData.length,
-      apprenants: usersData.filter(u => u.role === 'apprenant').length,
-      formateurs: usersData.filter(u => u.role === 'formateur').length,
-      admins: usersData.filter(u => u.role === 'admin').length,
-      active: usersData.filter(u => u.isActive === true).length,
-      inactive: usersData.filter(u => u.isActive === false).length,
-      emailValidated: usersData.filter(u => u.isEmailValidated === true).length,
-      pendingActivation: usersData.filter(u => u.isEmailValidated === true && u.isActive === false && u.role !== 'admin').length
-    });
-  };
-
   const filterUsers = () => {
     let filtered = [...users];
     
@@ -120,7 +182,8 @@ const UsersManagement = () => {
         user.nom?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         user.prenom?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         user.matricule?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        user.email?.toLowerCase().includes(searchTerm.toLowerCase())
+        user.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (user.nomEtablissement?.toLowerCase().includes(searchTerm.toLowerCase()))
       );
     }
     
@@ -134,6 +197,8 @@ const UsersManagement = () => {
     
     setFilteredUsers(filtered);
     setCurrentPage(1);
+    setSelectedUsers([]);
+    setSelectAll(false);
   };
 
   const handleImportComplete = (importedData) => {
@@ -143,7 +208,6 @@ const UsersManagement = () => {
     setTimeout(() => setSuccess(null), 5000);
   };
 
-  // ✅ Activation du compte (admin valide le compte après validation email)
   const activateUser = async (userId) => {
     const user = users.find(u => u.id === userId || u._id === userId);
     if (!user) return;
@@ -158,7 +222,7 @@ const UsersManagement = () => {
       const response = await axios.put(`${API_URL}/admin/activate-user/${userId}`, {}, getAuthHeaders());
       if (response.data.success) {
         loadUsers();
-        setSuccess(`✅ Compte de ${user.prenom} ${user.nom} activé avec succès. Un email lui a été envoyé.`);
+        setSuccess(`✅ Compte de ${user.prenom || user.nomEtablissement} ${user.nom} activé avec succès.`);
         setTimeout(() => setSuccess(null), 4000);
       }
     } catch (err) {
@@ -171,10 +235,6 @@ const UsersManagement = () => {
   const toggleUserStatus = async (userId) => {
     const user = users.find(u => u.id === userId || u._id === userId);
     if (!user) return;
-    if (user.role === 'admin') {
-      setError("Vous ne pouvez pas modifier le statut d'un administrateur");
-      return;
-    }
 
     const newStatus = user.isActive ? 'inactif' : 'actif';
     
@@ -195,23 +255,75 @@ const UsersManagement = () => {
 
   const deleteUser = async (userId) => {
     const userToDelete = users.find(u => u.id === userId || u._id === userId);
-    if (userToDelete?.role === 'admin') {
-      setError("Vous ne pouvez pas supprimer un administrateur");
-      return;
-    }
-    if (currentAdmin && (currentAdmin.id === userId || currentAdmin._id === userId)) {
-      setError("Vous ne pouvez pas supprimer votre propre compte");
-      return;
-    }
-    if (!window.confirm(`Supprimer ${userToDelete?.prenom} ${userToDelete?.nom} ?`)) return;
+    if (!userToDelete) return;
+    
+    const displayName = userToDelete.role === 'centre' 
+      ? userToDelete.nomEtablissement 
+      : `${userToDelete?.prenom} ${userToDelete?.nom}`;
+    
+    if (!window.confirm(`Supprimer définitivement ${displayName} ? Cette action est irréversible.`)) return;
 
+    setDeletingUser(userId);
     try {
-      await axios.delete(`${API_URL}/users/${userId}`, getAuthHeaders());
-      setSuccess("Utilisateur supprimé avec succès");
-      loadUsers();
+      const response = await axios.delete(`${API_URL}/users/${userId}`, getAuthHeaders());
+      if (response.data.success) {
+        setSuccess(`✅ ${displayName} a été supprimé avec succès`);
+        await loadUsers();
+      } else {
+        setError(response.data.message || "Erreur lors de la suppression");
+      }
     } catch (err) {
+      console.error('Erreur suppression:', err);
       setError(err.response?.data?.message || "Erreur lors de la suppression");
+    } finally {
+      setDeletingUser(null);
     }
+  };
+
+  const deleteMultipleUsers = async () => {
+    if (selectedUsers.length === 0) return;
+    
+    setIsDeletingMultiple(true);
+    let successCount = 0;
+    let errorCount = 0;
+    
+    for (const userId of selectedUsers) {
+      try {
+        const response = await axios.delete(`${API_URL}/users/${userId}`, getAuthHeaders());
+        if (response.data.success) {
+          successCount++;
+        } else {
+          errorCount++;
+        }
+      } catch (err) {
+        errorCount++;
+        console.error(`Erreur suppression ${userId}:`, err);
+      }
+    }
+    
+    await loadUsers();
+    setSelectedUsers([]);
+    setSelectAll(false);
+    setShowBulkDeleteModal(false);
+    setIsDeletingMultiple(false);
+    
+    if (successCount > 0) {
+      setSuccess(`✅ ${successCount} utilisateur(s) supprimé(s) avec succès${errorCount > 0 ? `, ${errorCount} erreur(s)` : ''}`);
+      setTimeout(() => setSuccess(null), 5000);
+    } else {
+      setError(`❌ Erreur lors de la suppression des utilisateurs`);
+    }
+  };
+
+  const toggleUserSelection = (userId) => {
+    setSelectedUsers(prev => {
+      if (prev.includes(userId)) {
+        return prev.filter(id => id !== userId);
+      } else {
+        return [...prev, userId];
+      }
+    });
+    setSelectAll(false);
   };
 
   const generatePassword = () => {
@@ -229,7 +341,8 @@ const UsersManagement = () => {
     setResettingPassword(userId);
     try {
       await axios.put(`${API_URL}/users/${userId}/reset-password`, { newPassword }, getAuthHeaders());
-      alert(`✅ Nouveau mot de passe pour ${user.prenom} ${user.nom}:\n\n${newPassword}`);
+      const displayName = user.role === 'centre' ? user.nomEtablissement : `${user.prenom} ${user.nom}`;
+      alert(`✅ Nouveau mot de passe pour ${displayName}:\n\n${newPassword}\n\n⚠️ Veuillez le communiquer à l'utilisateur.`);
       setSuccess("Mot de passe réinitialisé");
       setTimeout(() => setSuccess(null), 3000);
     } catch (err) {
@@ -244,11 +357,12 @@ const UsersManagement = () => {
     try {
       const exportData = users.map(user => ({
         'Matricule': user.matricule,
-        'Nom': user.nom,
-        'Prénom': user.prenom,
+        'Nom': user.role === 'centre' ? user.nomEtablissement : user.nom,
+        'Prénom': user.role === 'centre' ? '-' : (user.prenom || ''),
+        'Nom Établissement': user.nomEtablissement || '',
         'Email': user.email || '',
         'Téléphone': user.telephone || '',
-        'Rôle': user.role === 'admin' ? 'Administrateur' : user.role === 'formateur' ? (user.formateurType === 'enseignant' ? 'Enseignant' : 'Formateur') : 'Apprenant',
+        'Rôle': user.role === 'admin' ? 'Administrateur' : user.role === 'formateur' ? 'Formateur' : user.role === 'centre' ? 'Centre de Formation' : 'Apprenant',
         'Statut': user.isActive ? 'Actif' : 'Inactif',
         'Email Validé': user.isEmailValidated ? 'Oui' : 'Non',
         'Date création': user.createdAt ? new Date(user.createdAt).toLocaleDateString('fr-FR') : ''
@@ -281,9 +395,19 @@ const UsersManagement = () => {
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Utilisateurs</h1>
-              <p className="text-sm text-gray-500 mt-1">Gérez les comptes et les accès</p>
+              <p className="text-sm text-gray-500 mt-1">Gérez les comptes (Administrateurs exclus)</p>
+              <p className="text-xs text-gray-400 mt-1">{users.length} utilisateur(s) au total</p>
             </div>
             <div className="flex gap-2 sm:gap-3">
+              {selectedUsers.length > 0 && (
+                <button
+                  onClick={() => setShowBulkDeleteModal(true)}
+                  className="px-4 sm:px-5 py-2 bg-red-600 text-white rounded-xl hover:bg-red-700 transition-all flex items-center gap-2 text-sm font-medium shadow-sm"
+                >
+                  <Trash2 size={16} />
+                  Supprimer ({selectedUsers.length})
+                </button>
+              )}
               <button
                 onClick={exportUsers}
                 disabled={exporting}
@@ -327,28 +451,6 @@ const UsersManagement = () => {
           </div>
         )}
 
-        {/* Stats Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 sm:gap-4 mb-6 sm:mb-8">
-          <StatCard icon={Users} label="Total" value={stats.total} color="indigo" />
-          <StatCard icon={Users} label="Apprenants" value={stats.apprenants} color="emerald" />
-          <StatCard icon={GraduationCap} label="Formateurs" value={stats.formateurs} color="blue" />
-          <StatCard icon={Crown} label="Admins" value={stats.admins} color="red" />
-          <StatCard icon={Power} label="Actifs" value={stats.active} color="teal" />
-          <StatCard icon={PowerOff} label="Inactifs" value={stats.inactive} color="gray" />
-          <StatCard icon={ShieldCheck} label="Validés" value={stats.emailValidated} color="green" />
-          <StatCard icon={ShieldAlert} label="À activer" value={stats.pendingActivation} color="amber" />
-        </div>
-
-        {/* Alerte utilisateurs en attente d'activation admin */}
-        {stats.pendingActivation > 0 && (
-          <div className="mb-6 p-3 sm:p-4 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row items-start sm:items-center gap-3">
-            <ShieldAlert size={18} className="text-amber-600 flex-shrink-0" />
-            <p className="text-amber-700 text-sm flex-1">
-              <strong>{stats.pendingActivation} utilisateur(s)</strong> ont validé leur email et attendent votre activation.
-            </p>
-          </div>
-        )}
-
         {/* Barre de recherche et filtres */}
         <div className="bg-white rounded-xl border border-gray-200 p-3 sm:p-4 mb-6 shadow-sm">
           <div className="flex gap-2">
@@ -381,7 +483,7 @@ const UsersManagement = () => {
               <option value="all">Tous les rôles</option>
               <option value="apprenant">Apprenants</option>
               <option value="formateur">Formateurs</option>
-              <option value="admin">Administrateurs</option>
+              <option value="centre">Centres de Formation</option>
             </select>
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-1.5 border border-gray-200 rounded-lg text-sm bg-white">
               <option value="all">Tous statuts</option>
@@ -402,6 +504,14 @@ const UsersManagement = () => {
             <table className="w-full">
               <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>
+                  <th className="px-3 py-3 text-left text-xs font-medium text-gray-500">
+                    <input
+                      type="checkbox"
+                      checked={selectAll && currentUsers.length > 0}
+                      onChange={(e) => setSelectAll(e.target.checked)}
+                      className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                  </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Utilisateur</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Matricule</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Email</th>
@@ -416,10 +526,13 @@ const UsersManagement = () => {
                   <UserRowDesktop
                     key={user.id || user._id}
                     user={user}
+                    isSelected={selectedUsers.includes(user.id || user._id)}
+                    onSelect={toggleUserSelection}
                     currentAdmin={currentAdmin}
                     activatingUser={activatingUser}
                     togglingStatus={togglingStatus}
                     resettingPassword={resettingPassword}
+                    deletingUser={deletingUser}
                     onActivate={activateUser}
                     onToggleStatus={toggleUserStatus}
                     onResetPassword={resetPassword}
@@ -436,10 +549,13 @@ const UsersManagement = () => {
               <UserCardMobile
                 key={user.id || user._id}
                 user={user}
+                isSelected={selectedUsers.includes(user.id || user._id)}
+                onSelect={toggleUserSelection}
                 currentAdmin={currentAdmin}
                 activatingUser={activatingUser}
                 togglingStatus={togglingStatus}
                 resettingPassword={resettingPassword}
+                deletingUser={deletingUser}
                 onActivate={activateUser}
                 onToggleStatus={toggleUserStatus}
                 onResetPassword={resetPassword}
@@ -477,6 +593,55 @@ const UsersManagement = () => {
         </div>
       </div>
 
+      {/* Modal de confirmation suppression multiple */}
+      {showBulkDeleteModal && (
+        <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => setShowBulkDeleteModal(false)}>
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="p-6">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center">
+                  <AlertTriangle size={24} className="text-red-600" />
+                </div>
+                <h3 className="text-xl font-bold text-gray-800">Confirmer la suppression</h3>
+              </div>
+              
+              <p className="text-gray-600 mb-2">
+                Êtes-vous sûr de vouloir supprimer <strong className="text-red-600">{selectedUsers.length} utilisateur(s)</strong> ?
+              </p>
+              <p className="text-sm text-gray-500 mb-6">
+                Cette action est irréversible et supprimera définitivement tous les comptes sélectionnés.
+              </p>
+              
+              <div className="flex gap-3">
+                <button
+                  onClick={() => setShowBulkDeleteModal(false)}
+                  className="flex-1 px-4 py-2 bg-gray-100 text-gray-700 rounded-lg font-medium hover:bg-gray-200 transition-colors"
+                >
+                  Annuler
+                </button>
+                <button
+                  onClick={deleteMultipleUsers}
+                  disabled={isDeletingMultiple}
+                  className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {isDeletingMultiple ? (
+                    <>
+                      <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></div>
+                      Suppression...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 size={16} />
+                      Supprimer
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {selectedUser && (
         <UserDetailsModal
           user={selectedUser}
@@ -495,54 +660,37 @@ const UsersManagement = () => {
   );
 };
 
-// Composant StatCard
-const StatCard = ({ icon: Icon, label, value, color }) => {
-  const colors = {
-    indigo: 'bg-indigo-50 text-indigo-600',
-    emerald: 'bg-emerald-50 text-emerald-600',
-    blue: 'bg-blue-50 text-blue-600',
-    red: 'bg-red-50 text-red-600',
-    teal: 'bg-teal-50 text-teal-600',
-    green: 'bg-green-50 text-green-600',
-    amber: 'bg-amber-50 text-amber-600',
-    gray: 'bg-gray-50 text-gray-600'
-  };
-
-  return (
-    <div className="bg-white rounded-xl p-3 sm:p-4 border border-gray-100 shadow-sm">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-xs text-gray-500 uppercase tracking-wide">{label}</p>
-          <p className="text-xl sm:text-2xl font-bold text-gray-900 mt-1">{value}</p>
-        </div>
-        <div className={`w-8 h-8 sm:w-10 sm:h-10 ${colors[color]} rounded-xl flex items-center justify-center`}>
-          <Icon size={16} className="sm:w-5 sm:h-5" />
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// Composant ligne tableau desktop
-const UserRowDesktop = ({ user, currentAdmin, activatingUser, togglingStatus, resettingPassword, onActivate, onToggleStatus, onResetPassword, onDelete, onView }) => {
+// ✅ Composant ligne tableau desktop
+const UserRowDesktop = ({ user, isSelected, onSelect, currentAdmin, activatingUser, togglingStatus, resettingPassword, deletingUser, onActivate, onToggleStatus, onResetPassword, onDelete, onView }) => {
   const roleBadge = getRoleBadge(user.role);
   const RoleIcon = roleBadge.icon;
-  const isAdmin = user.role === 'admin';
-  const isCurrentUser = currentAdmin && (currentAdmin.id === user.id || currentAdmin._id === user._id);
-  const needsAdminActivation = user.isEmailValidated === true && user.isActive === false && !isAdmin;
+  const needsAdminActivation = user.isEmailValidated === true && user.isActive === false;
+  const userId = user.id || user._id;
+
+  const displayName = user.role === 'centre' 
+    ? user.nomEtablissement 
+    : `${user.prenom || ''} ${user.nom || ''}`.trim();
 
   return (
     <tr className="hover:bg-gray-50 transition-colors">
+      <td className="px-3 py-3">
+        <input
+          type="checkbox"
+          checked={isSelected}
+          onChange={() => onSelect(userId)}
+          className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+        />
+      </td>
       <td className="px-6 py-3">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 bg-gradient-to-br from-indigo-100 to-purple-100 rounded-lg flex items-center justify-center text-sm font-bold text-indigo-600">
-            {user.prenom?.charAt(0)}{user.nom?.charAt(0)}
-          </div>
+          <UserAvatar user={user} size="md" />
           <div>
             <p className="font-medium text-gray-900 text-sm">
-              {user.prenom} {user.nom}
-              {isCurrentUser && <span className="ml-2 text-xs bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded">Vous</span>}
+              {displayName}
             </p>
+            {user.role === 'centre' && user.email && (
+              <p className="text-xs text-gray-400">{user.email}</p>
+            )}
           </div>
         </div>
       </td>
@@ -563,7 +711,7 @@ const UserRowDesktop = ({ user, currentAdmin, activatingUser, togglingStatus, re
           <div className={`w-1.5 h-1.5 rounded-full ${user.isActive ? 'bg-green-500' : 'bg-gray-400'}`}></div>
           {user.isActive ? 'Actif' : 'Inactif'}
         </span>
-      </td>
+       </td>
       <td className="px-6 py-3">
         {user.isEmailValidated ? (
           <span className="inline-flex items-center gap-1 text-green-600 bg-green-50 px-2 py-1 rounded-full text-xs">
@@ -576,77 +724,113 @@ const UserRowDesktop = ({ user, currentAdmin, activatingUser, togglingStatus, re
             En attente
           </span>
         )}
-      </td>
+       </td>
       <td className="px-6 py-3 text-right">
         <div className="flex items-center justify-end gap-1">
-          <button onClick={() => onView(user)} className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg" title="Détails">
+          <button 
+            onClick={() => onView(user)} 
+            className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" 
+            title="Détails"
+          >
             <Eye size={15} />
           </button>
           
-          {/* 🔥 BOUTON VALIDER LE COMPTE - Pour les comptes email validé mais non activé */}
           {needsAdminActivation && (
             <button 
-              onClick={() => onActivate(user.id || user._id)} 
-              disabled={activatingUser === (user.id || user._id)} 
-              className="p-1.5 bg-amber-500 text-white rounded-lg hover:bg-amber-600 disabled:opacity-50 flex items-center gap-1"
+              onClick={() => onActivate(userId)} 
+              disabled={activatingUser === userId} 
+              className="p-1.5 bg-amber-500 text-white rounded-lg hover:bg-amber-600 disabled:opacity-50 transition-colors"
               title="Valider le compte"
             >
-              {activatingUser === (user.id || user._id) ? 
+              {activatingUser === userId ? 
                 <div className="animate-spin rounded-full h-3 w-3 border-2 border-white border-t-transparent"></div> : 
                 <ShieldCheck size={14} />
               }
-              <span className="text-xs font-medium hidden sm:inline">Valider</span>
             </button>
           )}
           
-          {!isAdmin && user.isActive && (
-            <button onClick={() => onToggleStatus(user.id || user._id)} disabled={togglingStatus === (user.id || user._id)} className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded-lg" title="Désactiver">
-              {togglingStatus === (user.id || user._id) ? <div className="animate-spin rounded-full h-3 w-3 border-2 border-orange-600 border-t-transparent"></div> : <PowerOff size={14} />}
+          {user.isActive && (
+            <button 
+              onClick={() => onToggleStatus(userId)} 
+              disabled={togglingStatus === userId} 
+              className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded-lg transition-colors" 
+              title="Désactiver"
+            >
+              {togglingStatus === userId ? 
+                <div className="animate-spin rounded-full h-3 w-3 border-2 border-orange-600 border-t-transparent"></div> : 
+                <PowerOff size={14} />
+              }
             </button>
           )}
           
-          {!isAdmin && !user.isActive && !needsAdminActivation && (
-            <button onClick={() => onToggleStatus(user.id || user._id)} disabled={togglingStatus === (user.id || user._id)} className="p-1.5 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-lg" title="Activer">
-              {togglingStatus === (user.id || user._id) ? <div className="animate-spin rounded-full h-3 w-3 border-2 border-green-600 border-t-transparent"></div> : <Power size={14} />}
+          {!user.isActive && !needsAdminActivation && (
+            <button 
+              onClick={() => onToggleStatus(userId)} 
+              disabled={togglingStatus === userId} 
+              className="p-1.5 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors" 
+              title="Activer"
+            >
+              {togglingStatus === userId ? 
+                <div className="animate-spin rounded-full h-3 w-3 border-2 border-green-600 border-t-transparent"></div> : 
+                <Power size={14} />
+              }
             </button>
           )}
           
-          {(!isAdmin || isCurrentUser) && (
-            <button onClick={() => onResetPassword(user.id || user._id)} disabled={resettingPassword === (user.id || user._id)} className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg" title="Réinitialiser MDP">
-              {resettingPassword === (user.id || user._id) ? <div className="animate-spin rounded-full h-3 w-3 border-2 border-amber-600 border-t-transparent"></div> : <Key size={14} />}
-            </button>
-          )}
+          <button 
+            onClick={() => onResetPassword(userId)} 
+            disabled={resettingPassword === userId} 
+            className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors" 
+            title="Réinitialiser MDP"
+          >
+            {resettingPassword === userId ? 
+              <div className="animate-spin rounded-full h-3 w-3 border-2 border-amber-600 border-t-transparent"></div> : 
+              <Key size={14} />
+            }
+          </button>
           
-          {!isAdmin && !isCurrentUser && (
-            <button onClick={() => onDelete(user.id || user._id)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg" title="Supprimer">
+          <button 
+            onClick={() => onDelete(userId)} 
+            disabled={deletingUser === userId}
+            className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" 
+            title="Supprimer"
+          >
+            {deletingUser === userId ? 
+              <div className="animate-spin rounded-full h-3 w-3 border-2 border-red-600 border-t-transparent"></div> : 
               <Trash2 size={14} />
-            </button>
-          )}
+            }
+          </button>
         </div>
       </td>
     </tr>
   );
 };
 
-// Composant carte mobile
-const UserCardMobile = ({ user, currentAdmin, activatingUser, togglingStatus, resettingPassword, onActivate, onToggleStatus, onResetPassword, onDelete, onView }) => {
+// ✅ Composant carte mobile
+const UserCardMobile = ({ user, isSelected, onSelect, currentAdmin, activatingUser, togglingStatus, resettingPassword, deletingUser, onActivate, onToggleStatus, onResetPassword, onDelete, onView }) => {
   const roleBadge = getRoleBadge(user.role);
   const RoleIcon = roleBadge.icon;
-  const isAdmin = user.role === 'admin';
-  const isCurrentUser = currentAdmin && (currentAdmin.id === user.id || currentAdmin._id === user._id);
-  const needsAdminActivation = user.isEmailValidated === true && user.isActive === false && !isAdmin;
+  const needsAdminActivation = user.isEmailValidated === true && user.isActive === false;
+  const userId = user.id || user._id;
+
+  const displayName = user.role === 'centre' 
+    ? user.nomEtablissement 
+    : `${user.prenom || ''} ${user.nom || ''}`.trim();
 
   return (
-    <div className="p-4 space-y-3">
+    <div className="p-4 space-y-3 border-b border-gray-100">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-gradient-to-br from-indigo-100 to-purple-100 rounded-xl flex items-center justify-center text-base font-bold text-indigo-600">
-            {user.prenom?.charAt(0)}{user.nom?.charAt(0)}
-          </div>
+          <input
+            type="checkbox"
+            checked={isSelected}
+            onChange={() => onSelect(userId)}
+            className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+          />
+          <UserAvatar user={user} size="lg" />
           <div>
             <p className="font-semibold text-gray-900">
-              {user.prenom} {user.nom}
-              {isCurrentUser && <span className="ml-2 text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">Vous</span>}
+              {displayName}
             </p>
             <code className="text-xs text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">{user.matricule}</code>
           </div>
@@ -690,32 +874,56 @@ const UserCardMobile = ({ user, currentAdmin, activatingUser, togglingStatus, re
 
       <div className="flex flex-wrap gap-2 pt-2 border-t border-gray-100">
         {needsAdminActivation && (
-          <button onClick={() => onActivate(user.id || user._id)} disabled={activatingUser === (user.id || user._id)} className="flex-1 px-3 py-1.5 bg-amber-500 text-white rounded-lg text-xs font-medium hover:bg-amber-600 disabled:opacity-50 flex items-center justify-center gap-1">
-            {activatingUser === (user.id || user._id) ? <div className="animate-spin rounded-full h-3 w-3 border-2 border-white border-t-transparent"></div> : <ShieldCheck size={12} />}
+          <button 
+            onClick={() => onActivate(userId)} 
+            disabled={activatingUser === userId} 
+            className="flex-1 px-3 py-1.5 bg-amber-500 text-white rounded-lg text-xs font-medium hover:bg-amber-600 disabled:opacity-50 flex items-center justify-center gap-1"
+          >
+            {activatingUser === userId ? 
+              <div className="animate-spin rounded-full h-3 w-3 border-2 border-white border-t-transparent"></div> : 
+              <ShieldCheck size={12} />
+            }
             Valider
           </button>
         )}
         
-        {!isAdmin && (
-          <button onClick={() => onToggleStatus(user.id || user._id)} disabled={togglingStatus === (user.id || user._id)} className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1 ${user.isActive ? 'bg-orange-50 text-orange-600 border border-orange-200' : 'bg-green-50 text-green-600 border border-green-200'}`}>
-            {togglingStatus === (user.id || user._id) ? <div className="animate-spin rounded-full h-3 w-3 border-2 border-current border-t-transparent"></div> : user.isActive ? <PowerOff size={12} /> : <Power size={12} />}
-            {user.isActive ? 'Désactiver' : 'Activer'}
-          </button>
-        )}
+        <button 
+          onClick={() => onToggleStatus(userId)} 
+          disabled={togglingStatus === userId} 
+          className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1 ${
+            user.isActive ? 'bg-orange-50 text-orange-600 border border-orange-200' : 'bg-green-50 text-green-600 border border-green-200'
+          }`}
+        >
+          {togglingStatus === userId ? 
+            <div className="animate-spin rounded-full h-3 w-3 border-2 border-current border-t-transparent"></div> : 
+            user.isActive ? <PowerOff size={12} /> : <Power size={12} />
+          }
+          {user.isActive ? 'Désactiver' : 'Activer'}
+        </button>
         
-        {(!isAdmin || isCurrentUser) && (
-          <button onClick={() => onResetPassword(user.id || user._id)} disabled={resettingPassword === (user.id || user._id)} className="flex-1 px-3 py-1.5 bg-amber-50 text-amber-600 border border-amber-200 rounded-lg text-xs font-medium hover:bg-amber-100 disabled:opacity-50 flex items-center justify-center gap-1">
-            {resettingPassword === (user.id || user._id) ? <div className="animate-spin rounded-full h-3 w-3 border-2 border-amber-600 border-t-transparent"></div> : <Key size={12} />}
-            MDP
-          </button>
-        )}
+        <button 
+          onClick={() => onResetPassword(userId)} 
+          disabled={resettingPassword === userId} 
+          className="flex-1 px-3 py-1.5 bg-amber-50 text-amber-600 border border-amber-200 rounded-lg text-xs font-medium hover:bg-amber-100 disabled:opacity-50 flex items-center justify-center gap-1"
+        >
+          {resettingPassword === userId ? 
+            <div className="animate-spin rounded-full h-3 w-3 border-2 border-amber-600 border-t-transparent"></div> : 
+            <Key size={12} />
+          }
+          MDP
+        </button>
         
-        {!isAdmin && !isCurrentUser && (
-          <button onClick={() => onDelete(user.id || user._id)} className="px-3 py-1.5 bg-red-50 text-red-600 border border-red-200 rounded-lg text-xs font-medium hover:bg-red-100 flex items-center justify-center gap-1">
+        <button 
+          onClick={() => onDelete(userId)} 
+          disabled={deletingUser === userId}
+          className="flex-1 px-3 py-1.5 bg-red-50 text-red-600 border border-red-200 rounded-lg text-xs font-medium hover:bg-red-100 disabled:opacity-50 flex items-center justify-center gap-1"
+        >
+          {deletingUser === userId ? 
+            <div className="animate-spin rounded-full h-3 w-3 border-2 border-red-600 border-t-transparent"></div> : 
             <Trash2 size={12} />
-            Supprimer
-          </button>
-        )}
+          }
+          Supprimer
+        </button>
       </div>
     </div>
   );
@@ -723,17 +931,24 @@ const UserCardMobile = ({ user, currentAdmin, activatingUser, togglingStatus, re
 
 // Modal détails utilisateur
 const UserDetailsModal = ({ user, currentAdmin, activatingUser, onClose, onActivate, onResetPassword }) => {
-  const isAdmin = user.role === 'admin';
-  const needsAdminActivation = user.isEmailValidated && !user.isActive && !isAdmin;
+  const needsAdminActivation = user.isEmailValidated && !user.isActive;
+  const userId = user.id || user._id;
+
+  const displayName = user.role === 'centre' 
+    ? user.nomEtablissement 
+    : `${user.prenom || ''} ${user.nom || ''}`.trim();
 
   return (
     <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={onClose}>
       <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-hidden shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white p-5">
           <div className="flex justify-between items-start">
-            <div>
-              <h3 className="text-xl font-bold">{user.prenom} {user.nom}</h3>
-              <p className="text-indigo-100 text-sm">{user.matricule}</p>
+            <div className="flex items-center gap-3">
+              <UserAvatar user={user} size="xl" />
+              <div>
+                <h3 className="text-xl font-bold">{displayName}</h3>
+                <p className="text-indigo-100 text-sm">{user.matricule}</p>
+              </div>
             </div>
             <button onClick={onClose} className="p-1.5 hover:bg-white/10 rounded-lg transition-colors">
               <X size={18} />
@@ -742,9 +957,12 @@ const UserDetailsModal = ({ user, currentAdmin, activatingUser, onClose, onActiv
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto max-h-[60vh]">
+          {user.role === 'centre' && user.nomEtablissement && (
+            <InfoRow label="Nom Établissement" value={user.nomEtablissement} />
+          )}
           <InfoRow label="Email" value={user.email || '-'} />
           <InfoRow label="Téléphone" value={user.telephone || '-'} />
-          <InfoRow label="Rôle" value={user.role === 'admin' ? 'Administrateur' : user.role === 'formateur' ? (user.formateurType === 'enseignant' ? 'Enseignant' : 'Formateur') : 'Apprenant'} />
+          <InfoRow label="Rôle" value={user.role === 'admin' ? 'Administrateur' : user.role === 'formateur' ? 'Formateur' : user.role === 'centre' ? 'Centre de Formation' : 'Apprenant'} />
           <InfoRow label="Statut" value={user.isActive ? 'Actif' : 'Inactif'} />
           <InfoRow label="Validation email" value={user.isEmailValidated ? '✅ Validé' : '⏳ En attente'} valueClass={user.isEmailValidated ? 'text-green-600' : 'text-amber-600'} />
           <InfoRow label="Date inscription" value={user.createdAt ? new Date(user.createdAt).toLocaleDateString('fr-FR') : '-'} />
@@ -753,11 +971,11 @@ const UserDetailsModal = ({ user, currentAdmin, activatingUser, onClose, onActiv
 
         <div className="p-5 pt-0 flex gap-3">
           {needsAdminActivation && (
-            <button onClick={() => { onActivate(user.id || user._id); onClose(); }} className="flex-1 px-4 py-2 bg-amber-500 text-white rounded-xl hover:bg-amber-600 flex items-center justify-center gap-2 text-sm font-medium">
+            <button onClick={() => { onActivate(userId); onClose(); }} className="flex-1 px-4 py-2 bg-amber-500 text-white rounded-xl hover:bg-amber-600 flex items-center justify-center gap-2 text-sm font-medium">
               <ShieldCheck size={16} /> Valider le compte
             </button>
           )}
-          <button onClick={() => { onResetPassword(user.id || user._id); onClose(); }} className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 text-sm font-medium">
+          <button onClick={() => { onResetPassword(userId); onClose(); }} className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 text-sm font-medium">
             Réinitialiser MDP
           </button>
         </div>

@@ -1,4 +1,4 @@
-// ImportExcel.js - Version avec Type Formateur/Enseignant
+// src/components/Users/ImportExcel.js
 import React, { useState, useRef, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
@@ -7,7 +7,7 @@ import {
   FileSpreadsheet, UserPlus, GraduationCap, X, 
   Download, UploadCloud, CheckCircle2, AlertCircle, 
   Info, Loader2, Database, ShieldCheck, Trash2,
-  Users, School
+  Users, Building2, School
 } from 'lucide-react';
 
 const ImportExcel = ({ onClose, onImportComplete }) => {
@@ -20,13 +20,12 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
   const [importResult, setImportResult] = useState(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [userType, setUserType] = useState('apprenant');
-  const [formateurType, setFormateurType] = useState('formateur'); // 'formateur' ou 'enseignant'
   const [newUser, setNewUser] = useState({ 
     nom: '', 
     prenom: '', 
     email: '', 
     telephone: '',
-    formateurType: 'formateur'
+    nomEtablissement: ''
   });
   const fileInputRef = useRef(null);
 
@@ -73,26 +72,24 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
         
         const validatedData = jsonData.map(row => {
           let role = String(row.Role || row.role || 'apprenant').toLowerCase();
-          let formateurType = null;
-          
-          // Si c'est un formateur, vérifier le sous-type
-          if (role === 'formateur') {
-            const typeValue = String(row.TypeFormateur || row.typeFormateur || row.Type || 'formateur').toLowerCase();
-            formateurType = typeValue === 'enseignant' ? 'enseignant' : 'formateur';
-          }
           
           return {
             nom: String(row.Nom || row.nom || row.NAME || '').trim(),
-            prenom: String(row.Prenom || row.prenom || row.FirstName || '').trim(),
+            prenom: role === 'centre' ? '' : String(row.Prenom || row.prenom || row.FirstName || '').trim(),
             email: String(row.Email || row.email || '').trim(),
             telephone: String(row.Telephone || row.telephone || row.Phone || '').trim(),
             role: role,
-            formateurType: formateurType
+            nomEtablissement: role === 'centre' ? String(row.NomEtablissement || row.nomEtablissement || row.Etablissement || '').trim() : ''
           };
-        }).filter(u => u.nom && u.prenom && u.email);
+        }).filter(u => {
+          if (u.role === 'centre') {
+            return u.nomEtablissement && u.email;
+          }
+          return u.nom && u.prenom && u.email;
+        });
 
         if (validatedData.length === 0) {
-          setError("Le fichier ne contient aucune donnée valide (colonnes 'nom', 'prenom' et 'email' requises).");
+          setError("Le fichier ne contient aucune donnée valide.");
           setPreviewData([]);
         } else {
           setPreviewData(validatedData);
@@ -112,7 +109,6 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
     }
   };
 
-  // IMPORT VERS MONGODB
   const executeImport = async (dataArray) => {
     setLoading(true);
     setProgress(0);
@@ -127,14 +123,24 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
     }
 
     try {
-      const usersToImport = dataArray.map(user => ({
-        nom: user.nom.toUpperCase(),
-        prenom: user.prenom,
-        email: user.email,
-        telephone: user.telephone || '',
-        role: user.role === 'formateur' ? 'formateur' : 'apprenant',
-        formateurType: user.formateurType || null
-      }));
+      const usersToImport = dataArray.map(user => {
+        if (user.role === 'centre') {
+          return {
+            nomEtablissement: user.nomEtablissement,
+            email: user.email,
+            telephone: user.telephone || '',
+            role: 'centre'
+          };
+        } else {
+          return {
+            nom: user.nom.toUpperCase(),
+            prenom: user.prenom,
+            email: user.email,
+            telephone: user.telephone || '',
+            role: user.role === 'formateur' ? 'formateur' : 'apprenant'
+          };
+        }
+      });
 
       setCurrentTask(`Envoi de ${usersToImport.length} utilisateurs vers MongoDB...`);
       setProgress(30);
@@ -183,9 +189,16 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
   };
 
   const addSingleUser = async () => {
-    if (!newUser.nom || !newUser.prenom || !newUser.email) {
-      setError("Nom, prénom et email requis");
-      return;
+    if (userType === 'centre') {
+      if (!newUser.nomEtablissement || !newUser.email) {
+        setError("Nom de l'établissement et email requis");
+        return;
+      }
+    } else {
+      if (!newUser.nom || !newUser.prenom || !newUser.email) {
+        setError("Nom, prénom et email requis");
+        return;
+      }
     }
 
     setLoading(true);
@@ -199,14 +212,23 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
     }
 
     try {
-      const userData = {
-        nom: newUser.nom.toUpperCase(),
-        prenom: newUser.prenom,
-        email: newUser.email,
-        telephone: newUser.telephone || '',
-        role: userType,
-        formateurType: userType === 'formateur' ? formateurType : null
-      };
+      let userData;
+      if (userType === 'centre') {
+        userData = {
+          nomEtablissement: newUser.nomEtablissement,
+          email: newUser.email,
+          telephone: newUser.telephone || '',
+          role: 'centre'
+        };
+      } else {
+        userData = {
+          nom: newUser.nom.toUpperCase(),
+          prenom: newUser.prenom,
+          email: newUser.email,
+          telephone: newUser.telephone || '',
+          role: userType
+        };
+      }
 
       const response = await axios.post(`${API_URL}/users/import-batch`,
         { users: [userData] },
@@ -220,9 +242,19 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
 
       if (response.data.success && response.data.data.created.length > 0) {
         exportCredentials(response.data.data.created);
+        
+        let successMessage = '';
+        if (userType === 'centre') {
+          successMessage = `Centre de formation "${newUser.nomEtablissement}" ajouté avec succès.`;
+        } else if (userType === 'formateur') {
+          successMessage = `Formateur ${newUser.prenom} ${newUser.nom} ajouté avec succès.`;
+        } else {
+          successMessage = `Apprenant ${newUser.prenom} ${newUser.nom} ajouté avec succès.`;
+        }
+        
         setImportResult({
           success: true,
-          message: `${userType === 'formateur' ? (formateurType === 'enseignant' ? 'Enseignant' : 'Formateur') : 'Apprenant'} ${newUser.prenom} ${newUser.nom} ajouté avec succès.`
+          message: successMessage
         });
         
         if (onImportComplete) {
@@ -231,8 +263,7 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
         
         setTimeout(() => {
           setShowAddForm(false);
-          setNewUser({ nom: '', prenom: '', email: '', telephone: '', formateurType: 'formateur' });
-          setFormateurType('formateur');
+          setNewUser({ nom: '', prenom: '', email: '', telephone: '', nomEtablissement: '' });
           setImportResult(null);
           onClose();
         }, 2000);
@@ -250,11 +281,13 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
     const data = users.map(u => ({
       Matricule: u.matricule,
       MotDePasse: u.temporaryPassword,
-      Nom: u.nom,
-      Prenom: u.prenom,
+      ...(u.role === 'centre' 
+        ? { NomÉtablissement: u.nomEtablissement, Nom: '-', Prenom: '-' }
+        : { Nom: u.nom, Prenom: u.prenom, NomÉtablissement: '-' }
+      ),
       Email: u.email,
       Telephone: u.telephone || '',
-      Role: u.role === 'formateur' ? (u.formateurType === 'enseignant' ? 'Enseignant' : 'Formateur') : 'Apprenant'
+      Rôle: u.role === 'centre' ? 'Centre de Formation' : (u.role === 'formateur' ? 'Formateur' : 'Apprenant')
     }));
     
     const ws = XLSX.utils.json_to_sheet(data);
@@ -266,9 +299,9 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
 
   const downloadTemplate = () => {
     const template = [
-      { Nom: 'BENALI', Prenom: 'Ahmed', Email: 'ahmed.benali@poste.dz', Telephone: '0555123456', Role: 'formateur', TypeFormateur: 'formateur' },
-      { Nom: 'MEHDI', Prenom: 'Karim', Email: 'karim.mehdi@poste.dz', Telephone: '0555778899', Role: 'enseignant', TypeFormateur: 'enseignant' },
-      { Nom: 'SAIDI', Prenom: 'Samir', Email: 'samir.saidi@poste.dz', Telephone: '0555332211', Role: 'apprenant', TypeFormateur: '' }
+      { Nom: 'BENALI', Prenom: 'Ahmed', Email: 'ahmed.benali@poste.dz', Telephone: '0555123456', Role: 'formateur', NomEtablissement: '' },
+      { Nom: 'SAIDI', Prenom: 'Samir', Email: 'samir.saidi@poste.dz', Telephone: '0555332211', Role: 'apprenant', NomEtablissement: '' },
+      { Nom: '', Prenom: '', Email: 'contact@centreformation.dz', Telephone: '0555000000', Role: 'centre', NomEtablissement: 'Centre de Formation XYZ' }
     ];
     const ws = XLSX.utils.json_to_sheet(template);
     const wb = XLSX.utils.book_new();
@@ -327,14 +360,18 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
             <div className="space-y-6">
               
               {/* Boutons d'ajout rapide */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-3 gap-4">
                 <button onClick={() => { setShowAddForm(true); setUserType('apprenant'); }} className="group flex flex-col items-center gap-2 p-4 bg-blue-50 border border-blue-100 rounded-2xl hover:bg-blue-600 hover:text-white transition-all">
                   <Users className="text-blue-600 group-hover:text-white" size={24} />
-                  <span className="font-bold text-sm uppercase">Nouvel Apprenant</span>
+                  <span className="font-bold text-sm uppercase">Apprenant</span>
                 </button>
-                <button onClick={() => { setShowAddForm(true); setUserType('formateur'); setFormateurType('formateur'); }} className="group flex flex-col items-center gap-2 p-4 bg-amber-50 border border-amber-100 rounded-2xl hover:bg-amber-600 hover:text-white transition-all">
+                <button onClick={() => { setShowAddForm(true); setUserType('formateur'); }} className="group flex flex-col items-center gap-2 p-4 bg-amber-50 border border-amber-100 rounded-2xl hover:bg-amber-600 hover:text-white transition-all">
                   <GraduationCap className="text-amber-600 group-hover:text-white" size={24} />
-                  <span className="font-bold text-sm uppercase">Nouveau Formateur</span>
+                  <span className="font-bold text-sm uppercase">Formateur</span>
+                </button>
+                <button onClick={() => { setShowAddForm(true); setUserType('centre'); }} className="group flex flex-col items-center gap-2 p-4 bg-purple-50 border border-purple-100 rounded-2xl hover:bg-purple-600 hover:text-white transition-all">
+                  <Building2 className="text-purple-600 group-hover:text-white" size={24} />
+                  <span className="font-bold text-sm uppercase">Centre</span>
                 </button>
               </div>
 
@@ -343,71 +380,81 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
                 <div className="p-6 bg-slate-50 border border-slate-200 rounded-3xl">
                   <div className="flex justify-between mb-4">
                     <h4 className="font-black text-slate-700 uppercase">
-                      Saisie manuelle : {userType === 'apprenant' ? 'Apprenant' : (formateurType === 'enseignant' ? 'Enseignant' : 'Formateur')}
+                      Saisie manuelle : {
+                        userType === 'centre' ? 'Centre de Formation' : 
+                        userType === 'formateur' ? 'Formateur' : 'Apprenant'
+                      }
                     </h4>
                     <button onClick={() => setShowAddForm(false)} className="text-slate-400"><X size={18}/></button>
                   </div>
                   
-                  {/* Sélection du type pour formateur */}
-                  {userType === 'formateur' && (
-                    <div className="grid grid-cols-2 gap-4 mb-4">
-                      <button
-                        onClick={() => setFormateurType('formateur')}
-                        className={`py-3 rounded-xl font-bold transition-all flex items-center justify-center gap-2 ${
-                          formateurType === 'formateur' 
-                            ? 'bg-amber-600 text-white shadow-lg' 
-                            : 'bg-white border-2 border-amber-200 text-amber-700 hover:bg-amber-50'
-                        }`}
-                      >
-                        <GraduationCap size={18} />
-                        Formateur
-                      </button>
-                      <button
-                        onClick={() => setFormateurType('enseignant')}
-                        className={`py-3 rounded-xl font-bold transition-all flex items-center justify-center gap-2 ${
-                          formateurType === 'enseignant' 
-                            ? 'bg-emerald-600 text-white shadow-lg' 
-                            : 'bg-white border-2 border-emerald-200 text-emerald-700 hover:bg-emerald-50'
-                        }`}
-                      >
-                        <School size={18} />
-                        Enseignant
-                      </button>
-                    </div>
+                  {userType === 'centre' ? (
+                    // Formulaire pour Centre de Formation
+                    <>
+                      <input 
+                        type="text" 
+                        placeholder="Nom de l'établissement *" 
+                        className="modern-input mb-4" 
+                        value={newUser.nomEtablissement}
+                        onChange={e => setNewUser({...newUser, nomEtablissement: e.target.value})} 
+                      />
+                      <input 
+                        type="email" 
+                        placeholder="Email *" 
+                        className="modern-input mb-4" 
+                        value={newUser.email}
+                        onChange={e => setNewUser({...newUser, email: e.target.value})} 
+                      />
+                      <input 
+                        type="tel" 
+                        placeholder="Téléphone (optionnel)" 
+                        className="modern-input mb-4" 
+                        value={newUser.telephone}
+                        onChange={e => setNewUser({...newUser, telephone: e.target.value})} 
+                      />
+                    </>
+                  ) : (
+                    // Formulaire pour Apprenant ou Formateur
+                    <>
+                      <div className="grid grid-cols-2 gap-4 mb-4">
+                        <input 
+                          type="text" 
+                          placeholder="Nom *" 
+                          className="modern-input" 
+                          value={newUser.nom}
+                          onChange={e => setNewUser({...newUser, nom: e.target.value})} 
+                        />
+                        <input 
+                          type="text" 
+                          placeholder="Prénom *" 
+                          className="modern-input" 
+                          value={newUser.prenom}
+                          onChange={e => setNewUser({...newUser, prenom: e.target.value})} 
+                        />
+                      </div>
+                      <input 
+                        type="email" 
+                        placeholder="Email *" 
+                        className="modern-input mb-4" 
+                        value={newUser.email}
+                        onChange={e => setNewUser({...newUser, email: e.target.value})} 
+                      />
+                      <input 
+                        type="tel" 
+                        placeholder="Téléphone (optionnel)" 
+                        className="modern-input mb-4" 
+                        value={newUser.telephone}
+                        onChange={e => setNewUser({...newUser, telephone: e.target.value})} 
+                      />
+                    </>
                   )}
                   
-                  <div className="grid grid-cols-2 gap-4 mb-4">
-                    <input 
-                      type="text" 
-                      placeholder="Nom" 
-                      className="modern-input" 
-                      value={newUser.nom}
-                      onChange={e => setNewUser({...newUser, nom: e.target.value})} 
-                    />
-                    <input 
-                      type="text" 
-                      placeholder="Prénom" 
-                      className="modern-input" 
-                      value={newUser.prenom}
-                      onChange={e => setNewUser({...newUser, prenom: e.target.value})} 
-                    />
-                  </div>
-                  <input 
-                    type="email" 
-                    placeholder="Email" 
-                    className="modern-input mb-4" 
-                    value={newUser.email}
-                    onChange={e => setNewUser({...newUser, email: e.target.value})} 
-                  />
-                  <input 
-                    type="tel" 
-                    placeholder="Téléphone (optionnel)" 
-                    className="modern-input mb-4" 
-                    value={newUser.telephone}
-                    onChange={e => setNewUser({...newUser, telephone: e.target.value})} 
-                  />
                   <button 
-                    disabled={!newUser.nom || !newUser.prenom || !newUser.email} 
+                    disabled={
+                      userType === 'centre' 
+                        ? (!newUser.nomEtablissement || !newUser.email)
+                        : (!newUser.nom || !newUser.prenom || !newUser.email)
+                    } 
                     onClick={addSingleUser} 
                     className="w-full py-3 bg-emerald-600 text-white rounded-xl font-black hover:bg-emerald-700 disabled:opacity-30 transition-all"
                   >
@@ -452,10 +499,9 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
                   <div className="max-h-40 overflow-y-auto space-y-1">
                     {previewData.slice(0, 5).map((item, idx) => (
                       <div key={idx} className="text-xs text-slate-600 py-1 border-b border-slate-200">
-                        {item.nom} {item.prenom} - {item.email} - {
-                          item.role === 'formateur' 
-                            ? (item.formateurType === 'enseignant' ? 'Enseignant' : 'Formateur')
-                            : 'Apprenant'
+                        {item.role === 'centre' 
+                          ? `${item.nomEtablissement} - ${item.email} - Centre de Formation`
+                          : `${item.nom} ${item.prenom} - ${item.email} - ${item.role === 'formateur' ? 'Formateur' : 'Apprenant'}`
                         }
                       </div>
                     ))}
@@ -479,7 +525,7 @@ const ImportExcel = ({ onClose, onImportComplete }) => {
                 <div className="space-y-4 pt-4 border-t">
                   <div className="flex items-center gap-2 text-indigo-700 bg-indigo-50 p-3 rounded-xl">
                     <ShieldCheck size={18} />
-                    <span className="text-xs font-black uppercase">{previewData.length} utilisateur(s) à importer dans MongoDB</span>
+                    <span className="text-xs font-black uppercase">{previewData.length} utilisateur(s) patienter svp !</span>
                   </div>
                   <button 
                     onClick={() => executeImport(previewData)} 

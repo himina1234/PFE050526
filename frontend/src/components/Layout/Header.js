@@ -225,6 +225,7 @@ const Header = ({ onMenuClick, sidebarOpen }) => {
       let results = [];
       let menus = [];
 
+      // ✅ Menu pour ADMIN
       if (role === "admin") {
         menus = [
           { name: "Tableau de bord", path: "/dashboard" },
@@ -234,29 +235,39 @@ const Header = ({ onMenuClick, sidebarOpen }) => {
           { name: "Statistiques", path: "/statistiques" },
           { name: "Mon Profil", path: "/profile" },
         ];
-      } else if (role === "apprenant") {
+      } 
+      // ✅ Menu pour APPRENANT
+      else if (role === "apprenant") {
         menus = [
           { name: "Tableau de bord", path: "/apprenant" },
-          {
-            name: "Toutes les formations",
-            path: "/apprenant/formations",
-          },
-          {
-            name: "Mes formations",
-            path: "/apprenant/mes-formations",
-          },
+          { name: "Toutes les formations", path: "/apprenant/formations" },
+          { name: "Mes formations", path: "/apprenant/mes-formations" },
           { name: "Planning", path: "/apprenant/planning" },
+          { name: "Cahier de suivi", path: "/apprenant/cahier-suivi" },
           { name: "Mon Profil", path: "/profile" },
         ];
-      } else if (role === "formateur") {
+      } 
+      // ✅ Menu pour FORMATEUR
+      else if (role === "formateur") {
         menus = [
           { name: "Tableau de bord", path: "/formateur" },
-          { name: "Mes formations", path: "/mes-formations" },
-          {
-            name: "Mes apprenants",
-            path: "/formateur/mes-apprenants",
-            icon: "👥",
-          },
+          { name: "Mes cours", path: "/mes-cours" },
+          { name: "Mes apprenants", path: "/mes-etudiants" },
+          { name: "Planning", path: "/calendrier" },
+          { name: "Statistiques", path: "/statistiques" },
+          { name: "Mon Profil", path: "/profile" },
+        ];
+      } 
+      // ✅ Menu pour CENTRE DE FORMATION (CORRIGÉ)
+      else if (role === "centre") {
+        menus = [
+          { name: "Tableau de bord", path: "/centre-dashboard" },
+          { name: "Mes formations", path: "/centre/formations" },
+          { name: "Mes apprenants", path: "/centre/apprenants" },
+          { name: "Mes formateurs", path: "/centre/formateurs" },
+          { name: "Inscriptions", path: "/centre/inscriptions" },
+          { name: "Planning", path: "/centre/planning" },
+          { name: "Statistiques", path: "/centre/statistiques" },
           { name: "Mon Profil", path: "/profile" },
         ];
       }
@@ -350,23 +361,32 @@ const Header = ({ onMenuClick, sidebarOpen }) => {
     return `Il y a ${diffDays} j`;
   };
 
+  // ✅ Fonction pour obtenir le nom complet (avec support centre)
   const getFullName = () => {
     if (userData) {
-      if (userData.prenom && userData.nom)
-        return `${userData.prenom} ${userData.nom}`;
+      // Pour le centre de formation
+      if (userData.role === "centre" && userData.nomEtablissement) {
+        return userData.nomEtablissement;
+      }
+      if (userData.prenom && userData.nom) return `${userData.prenom} ${userData.nom}`;
       if (userData.nom) return userData.nom;
       if (userData.email) return userData.email.split("@")[0];
     }
-    if (currentUser?.prenom && currentUser?.nom)
-      return `${currentUser.prenom} ${currentUser.nom}`;
+    if (currentUser) {
+      if (currentUser.role === "centre" && currentUser.nomEtablissement) {
+        return currentUser.nomEtablissement;
+      }
+      if (currentUser.prenom && currentUser.nom) return `${currentUser.prenom} ${currentUser.nom}`;
+    }
 
     const savedUser = localStorage.getItem("currentUser");
     if (savedUser && savedUser !== "undefined") {
       try {
         const parsed = JSON.parse(savedUser);
-        return (
-          `${parsed.prenom || ""} ${parsed.nom || ""}`.trim() || "Utilisateur"
-        );
+        if (parsed.role === "centre" && parsed.nomEtablissement) {
+          return parsed.nomEtablissement;
+        }
+        return `${parsed.prenom || ""} ${parsed.nom || ""}`.trim() || "Utilisateur";
       } catch (e) {
         return "Utilisateur";
       }
@@ -374,19 +394,32 @@ const Header = ({ onMenuClick, sidebarOpen }) => {
     return "Utilisateur";
   };
 
+  // ✅ Fonction pour obtenir le label du rôle (avec support centre)
   const getRoleLabel = () => {
     const role = userData?.role || currentUser?.role;
     if (role === "admin") return "Administrateur";
     if (role === "formateur") return "Formateur";
-    if (role === "formateur-etab") return "Formateur Établissement";
-    return "Apprenant";
+    if (role === "centre") return "Centre de Formation";
+    if (role === "apprenant") return "Apprenant";
+    return "Utilisateur";
   };
 
+  // ✅ Fonction pour obtenir l'initiale (avec support centre)
   const getInitial = () => {
+    const role = userData?.role || currentUser?.role;
+    
+    // Pour le centre de formation
+    if (role === "centre") {
+      const nomEtablissement = userData?.nomEtablissement || currentUser?.nomEtablissement;
+      if (nomEtablissement) {
+        return nomEtablissement.charAt(0).toUpperCase();
+      }
+      return "C";
+    }
+    
     const prenom = userData?.prenom || currentUser?.prenom || "";
     const nom = userData?.nom || currentUser?.nom || "";
-    if (prenom && nom)
-      return `${prenom.charAt(0)}${nom.charAt(0)}`.toUpperCase();
+    if (prenom && nom) return `${prenom.charAt(0)}${nom.charAt(0)}`.toUpperCase();
     if (prenom) return prenom.charAt(0).toUpperCase();
     if (nom) return nom.charAt(0).toUpperCase();
     return "?";
