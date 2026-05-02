@@ -138,6 +138,12 @@ const SidebarAdmin = ({ isOpen = true }) => {
       name: "Tableau de bord",
       icon: LayoutGrid,
     },
+
+    {
+      path: "/formations",
+      name: "Gestion formations",
+      icon: BookOpen,
+    },
     {
       path: "/services",
       name: "Services",

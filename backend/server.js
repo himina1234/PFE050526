@@ -20,6 +20,8 @@ const affectationsRoutes = require("./routes/affectations");
 const serviceRoutes = require("./routes/services");
 const cahierSuiviRoutes = require("./routes/cahierSuiviRoutes");
 const blocNoteRoutes = require("./routes/blocNoteRoutes");
+const centreRoutes = require("./routes/centre");
+const contenuFormationRoutes = require("./routes/contenuFormation");
 
 // ============ MIDDLEWARES ============
 app.use(
@@ -1021,10 +1023,322 @@ app.post("/api/auth/validate-account-direct", async (req, res) => {
     });
   }
 });
+
+// ============ ROUTES ADMIN - DEMANDES DES CENTRES ============
+
+// GET - Récupérer toutes les demandes d'envoi
+app.get(
+  "/api/admin/demandes-envoi",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    try {
+      const DemandeEnvoi = mongoose.model("DemandeEnvoi");
+      const ApprenantCentre = mongoose.model("ApprenantCentre");
+
+      const demandes = await DemandeEnvoi.find().sort({ createdAt: -1 });
+
+      // Pour chaque demande, récupérer les détails des apprenants
+      const demandesWithDetails = await Promise.all(
+        demandes.map(async (demande) => {
+          const apprenants = await ApprenantCentre.find({
+            _id: { $in: demande.apprenantsIds },
+          });
+          return {
+            _id: demande._id,
+            centreId: demande.centreId,
+            centreNom: demande.centreNom,
+            apprenantsCount: demande.apprenantsCount,
+            apprenantsIds: demande.apprenantsIds,
+            apprenants: apprenants.map((a) => ({
+              _id: a._id,
+              matricule: a.matricule,
+              nom: a.nom,
+              prenom: a.prenom,
+              email: a.email,
+              telephone: a.telephone,
+            })),
+            statut: demande.statut,
+            createdAt: demande.createdAt,
+            traitePar: demande.traitePar,
+            traiteLe: demande.traiteLe,
+          };
+        }),
+      );
+
+      res.json({ success: true, data: demandesWithDetails });
+    } catch (error) {
+      console.error("Erreur récupération demandes:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  },
+);
+
+// GET - Détails d'un apprenant par son ID (depuis ApprenantCentre)
+app.get(
+  "/api/admin/apprenant-details/:id",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    try {
+      const ApprenantCentre = mongoose.model("ApprenantCentre");
+      const apprenant = await ApprenantCentre.findById(req.params.id);
+
+      if (!apprenant) {
+        return res
+          .status(404)
+          .json({ success: false, message: "Apprenant non trouvé" });
+      }
+
+      res.json({ success: true, data: apprenant });
+    } catch (error) {
+      console.error("Erreur:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  },
+);
+
+// POST - Valider une demande d'envoi
+app.post(
+  "/api/admin/valider-demande/:demandeId",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    try {
+      const DemandeEnvoi = mongoose.model("DemandeEnvoi");
+      const ApprenantCentre = mongoose.model("ApprenantCentre");
+
+      const demande = await DemandeEnvoi.findById(req.params.demandeId);
+      if (!demande) {
+        return res
+          .status(404)
+          .json({ success: false, message: "Demande non trouvée" });
+      }
+
+      // Mettre à jour la demande
+      demande.statut = "traite";
+      demande.traitePar = req.userId;
+      demande.traiteLe = new Date();
+      await demande.save();
+
+      // Mettre à jour le statut des apprenants
+      await ApprenantCentre.updateMany(
+        { _id: { $in: demande.apprenantsIds } },
+        {
+          $set: {
+            statut: "valide",
+            valideAdmin: true,
+            valideAdminAt: new Date(),
+          },
+        },
+      );
+
+      res.json({ success: true, message: "Demande validée avec succès" });
+    } catch (error) {
+      console.error("Erreur validation:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  },
+);
+
+// POST - Refuser une demande d'envoi
+app.post(
+  "/api/admin/refuser-demande/:demandeId",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    try {
+      const DemandeEnvoi = mongoose.model("DemandeEnvoi");
+      const { commentaire } = req.body;
+
+      const demande = await DemandeEnvoi.findById(req.params.demandeId);
+      if (!demande) {
+        return res
+          .status(404)
+          .json({ success: false, message: "Demande non trouvée" });
+      }
+
+      demande.statut = "refuse";
+      demande.messageAdmin = commentaire || "";
+      demande.traitePar = req.userId;
+      demande.traiteLe = new Date();
+      await demande.save();
+
+      res.json({ success: true, message: "Demande refusée" });
+    } catch (error) {
+      console.error("Erreur refus:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  },
+);
+
+// GET - Statistiques des demandes
+app.get(
+  "/api/admin/demandes-statistiques",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    try {
+      const DemandeEnvoi = mongoose.model("DemandeEnvoi");
+
+      const enAttente = await DemandeEnvoi.countDocuments({
+        statut: "en_attente",
+      });
+      const traites = await DemandeEnvoi.countDocuments({ statut: "traite" });
+      const refuses = await DemandeEnvoi.countDocuments({ statut: "refuse" });
+
+      const totalApprenants = await DemandeEnvoi.aggregate([
+        { $group: { _id: null, total: { $sum: "$apprenantsCount" } } },
+      ]);
+
+      res.json({
+        success: true,
+        data: {
+          enAttente,
+          traites,
+          refuses,
+          totalApprenants: totalApprenants[0]?.total || 0,
+        },
+      });
+    } catch (error) {
+      console.error("Erreur:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  },
+);
+
+// ============ ROUTES UTILISATEURS ============
+
+// GET - Récupérer un utilisateur par son ID (AJOUTER CETTE ROUTE)
+app.get("/api/users/:userId", authMiddleware, async (req, res) => {
+  try {
+    const user = await User.findById(req.params.userId).select("-password");
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Utilisateur non trouvé" });
+    }
+    res.json({ success: true, data: user });
+  } catch (error) {
+    console.error("Erreur récupération utilisateur:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+// ============ ROUTES POUR FORMATEURS ============
+
+// GET - Récupérer les apprenants d'un service spécifique (pour formateur)
+app.get(
+  "/api/formateurs/:formateurId/apprenants",
+  authMiddleware,
+  async (req, res) => {
+    try {
+      const { formateurId } = req.params;
+      const token = req.headers.authorization?.split(" ")[1];
+
+      // 1. Vérifier que l'utilisateur est bien formateur
+      const formateur = await User.findById(formateurId);
+      if (!formateur || formateur.role !== "formateur") {
+        return res
+          .status(403)
+          .json({ success: false, message: "Accès non autorisé" });
+      }
+
+      // 2. Récupérer le service du formateur
+      const Affectation = mongoose.model("Affectation");
+      const formateurAffectation = await Affectation.findOne({
+        userId: formateurId,
+        userType: "formateurs-ap",
+        statut: "active",
+      });
+
+      if (!formateurAffectation) {
+        return res.json({
+          success: true,
+          data: [],
+          message: "Aucun service affecté",
+        });
+      }
+
+      const serviceName = formateurAffectation.serviceNom;
+
+      // 3. Récupérer les apprenants affectés à ce service
+      const apprenantsAffectations = await Affectation.find({
+        serviceNom: serviceName,
+        userType: "apprenants",
+        statut: "active",
+      });
+
+      if (apprenantsAffectations.length === 0) {
+        return res.json({ success: true, data: [] });
+      }
+
+      // 4. Récupérer les détails des apprenants
+      const apprenantsIds = apprenantsAffectations.map((a) => a.userId);
+      const apprenants = await User.find({
+        _id: { $in: apprenantsIds },
+        role: "apprenant",
+      }).select("-password");
+
+      // 5. Ajouter les informations d'affectation
+      const apprenantsWithAffectation = apprenants.map((apprenant) => {
+        const affectation = apprenantsAffectations.find(
+          (a) => a.userId === apprenant._id.toString(),
+        );
+        return {
+          ...apprenant.toObject(),
+          dateAffectation: affectation?.dateAffectation,
+          serviceNom: affectation?.serviceNom,
+        };
+      });
+
+      res.json({ success: true, data: apprenantsWithAffectation });
+    } catch (error) {
+      console.error("Erreur:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  },
+);
+
+// ============ ROUTES SOUMISSIONS POUR FORMATEURS ============
+// GET - Récupérer toutes les soumissions d'un apprenant
+app.get("/api/soumissions/:apprenantId", authMiddleware, async (req, res) => {
+  try {
+    const { apprenantId } = req.params;
+
+    // Vérifier que l'utilisateur connecté est un formateur
+    if (req.userRole !== "formateur") {
+      return res
+        .status(403)
+        .json({ success: false, message: "Accès non autorisé" });
+    }
+
+    // Récupérer les soumissions d'exercices
+    const Soumission = mongoose.model("Soumission");
+    const soumissions = await Soumission.find({
+      apprenantId: apprenantId,
+    }).sort({ soumisLe: -1 });
+
+    // Récupérer également les soumissions d'activités complètes
+    const ActiviteSoumission = mongoose.model("ActiviteSoumission");
+    const activiteSoumissions = await ActiviteSoumission.find({
+      apprenantId: apprenantId,
+    }).sort({ soumisLe: -1 });
+
+    // Combiner les deux
+    const allSoumissions = [...soumissions, ...activiteSoumissions];
+
+    res.json({ success: true, data: allSoumissions });
+  } catch (error) {
+    console.error("Erreur récupération soumissions:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
 // ============ ROUTES ============
 app.use("/api/affectations", authMiddleware, affectationsRoutes);
 app.use("/api/services", serviceRoutes);
 app.use("/api/bloc-notes", blocNoteRoutes);
+app.use("/api/centre", authMiddleware, centreRoutes);
+app.use("/api/formations", contenuFormationRoutes);
 
 // ============ DÉMARRAGE ============
 const PORT = process.env.PORT || 5000;

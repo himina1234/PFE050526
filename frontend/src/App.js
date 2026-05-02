@@ -10,6 +10,7 @@ import Layout from "./components/Layout/Layout";
 import ApprenantDashboard from "./pages/ApprenantDashboard";
 import FormateurDashboard from "./pages/FormateurDashboard";
 import CentreDashboard from "./pages/CentreDashboard";
+import GestionApprenants from "./pages/GestionApprenants";
 import ServiceManagement from "./pages/ServiceManagement";
 import FormationManagement from "./pages/FormationManagement";
 import GestionAffectations from "./pages/GestionAffectations";
@@ -22,7 +23,13 @@ import FormateurAPCahierSuivi from "./pages/FormateurAPCahierSuivi";
 import FormateurMesApprenants from "./pages/FormateurMesApprenants";
 import ApprenantBlocNotes from "./pages/ApprenantBlocNotes";
 import MesFormations from "./pages/MesFormations";
+import GestionContenuFormation from "./pages/GestionContenuFormation";
+import ApprenantFormationContenu from "./pages/ApprenantFormationContenu";
+import FormateurEvaluations from "./pages/FormateurEvaluations";
 import ValidateAccount from "./pages/ValidateAccount";
+// IMPORT des pages d'exercices
+import ExerciceInteractiveInterface from "./pages/ApprenantExerciceInterface";
+import ApprenantExerciceInterface from "./pages/ApprenantExerciceInterface";
 
 // ✅ Récupérer l'utilisateur connecté
 const getUser = () => {
@@ -234,6 +241,79 @@ function App() {
               </UserRoute>
             }
           />
+          <Route
+            path="/formations/:formationId/contenu"
+            element={
+              <UserRoute
+                allowedRoles={["formateur", "admin", "formateur-etab"]}
+              >
+                <Layout>
+                  <GestionContenuFormation />
+                </Layout>
+              </UserRoute>
+            }
+          />
+          {/* Route pour le contenu de formation côté apprenant */}
+          <Route
+            path="/apprenant/formation/:formationId"
+            element={
+              <UserRoute allowedRoles={["user", "apprenant"]}>
+                <Layout>
+                  <ApprenantFormationContenu />
+                </Layout>
+              </UserRoute>
+            }
+          />
+          {/* Route pour l'interface interactive des exercices (côté apprenant) */}
+          <Route
+            path="/apprenant/formation/:formationId/activite/:activiteId/exercice/:exerciceId"
+            element={
+              <UserRoute allowedRoles={["user", "apprenant"]}>
+                <Layout>
+                  <ApprenantExerciceInterface />
+                </Layout>
+              </UserRoute>
+            }
+          />
+
+          <Route
+            path="/evaluations"
+            element={
+              <UserRoute allowedRoles={["formateur"]}>
+                <Layout>
+                  <FormateurEvaluations />
+                </Layout>
+              </UserRoute>
+            }
+          />
+
+          {/* Route pour l'interface interactive des exercices (côté formateur - visualisation/aperçu) */}
+          <Route
+            path="/formations/:formationId/activites/:activiteId/exercices/:exerciceId/pratique"
+            element={
+              <UserRoute
+                allowedRoles={["formateur", "admin", "formateur-etab"]}
+              >
+                <Layout>
+                  <ExerciceInteractiveInterface />
+                </Layout>
+              </UserRoute>
+            }
+          />
+
+          {/* Route pour visualiser un exercice (lecture seule côté formateur) */}
+          <Route
+            path="/formations/:formationId/activites/:activiteId/exercices/:exerciceId/visualiser"
+            element={
+              <UserRoute
+                allowedRoles={["formateur", "admin", "formateur-etab"]}
+              >
+                <Layout>
+                  <ExerciceInteractiveInterface />
+                </Layout>
+              </UserRoute>
+            }
+          />
 
           <Route
             path="/formateur/mes-apprenants"
@@ -253,6 +333,16 @@ function App() {
               <CentreRoute>
                 <Layout>
                   <CentreDashboard />
+                </Layout>
+              </CentreRoute>
+            }
+          />
+          <Route
+            path="/centre/apprenants"
+            element={
+              <CentreRoute>
+                <Layout>
+                  <GestionApprenants />
                 </Layout>
               </CentreRoute>
             }

@@ -1,122 +1,213 @@
-// FormationManagement.js - Version avec MongoDB
-import React, { useState, useEffect } from 'react';
-import { 
-  Plus, Edit, Trash2, X, CheckCircle, AlertCircle,
-  BookOpen, Clock, DollarSign, Users, Star, Calendar,
-  Search, Eye, Copy, RefreshCw, MapPin, Briefcase, Target, Award,
-  Database, Cloud, HardDrive
-} from 'lucide-react';
-import formationAPI from '../services/formationApi';
+// FormationManagement.js - Version avec services dynamiques et comptage réel des apprenants
+import React, { useState, useEffect } from "react";
+import {
+  Plus,
+  Edit,
+  Trash2,
+  X,
+  CheckCircle,
+  AlertCircle,
+  Clock,
+  Calendar,
+  Search,
+  Eye,
+  Copy,
+  RefreshCw,
+  Database,
+  Building2,
+  UserCheck,
+  Mail,
+  CreditCard,
+  Shield,
+  FileText,
+  Laptop,
+  Users,
+  ArrowLeft,
+} from "lucide-react";
+import formationAPI from "../services/formationApi";
+import axios from "axios";
+
+const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
+
+// Map des icônes (pour l'affichage)
+const getIconComponent = (iconName) => {
+  switch (iconName) {
+    case "UserCheck":
+      return <UserCheck size={18} />;
+    case "Mail":
+      return <Mail size={18} />;
+    case "CreditCard":
+      return <CreditCard size={18} />;
+    case "Laptop":
+      return <Laptop size={18} />;
+    case "FileText":
+      return <FileText size={18} />;
+    case "Shield":
+      return <Shield size={18} />;
+    default:
+      return <Building2 size={18} />;
+  }
+};
 
 const FormationManagement = () => {
   const [formations, setFormations] = useState([]);
+  const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [showForm, setShowForm] = useState(false);
+  const [showModal, setShowModal] = useState(false);
   const [editingFormation, setEditingFormation] = useState(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState('all');
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedService, setSelectedService] = useState("");
+  const [selectedStatus, setSelectedStatus] = useState("all");
   const [showDetails, setShowDetails] = useState(null);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
-  const [syncStatus, setSyncStatus] = useState({ synced: true, message: '✅ Connecté à MongoDB' });
-  
+  const [apprenantsCount, setApprenantsCount] = useState({});
+
   const [formData, setFormData] = useState({
-    titre: '',
-    description: '',
-    domaine: '',
-    duree: '',
-    prix: 'Gratuit',
-    prerequis: '',
-    debouches: '',
-    wilayas: [],
-    placesDisponibles: '',
-    dateDebut: '',
-    formateur: '',
-    objectifs: [],
-    contenu: [],
-    image: '',
-    niveau: 'debutant',
-    statut: 'actif',
-    certificat: true,
-    tags: []
+    titre: "",
+    description: "",
+    domaine: "",
+    duree: "",
+    dateDebut: "",
+    statut: "actif",
+    participants: 0,
   });
 
-  // Charger les formations depuis MongoDB
+  // Couleurs personnalisées
+  const primaryColor = "#FFE082";
+  const primaryLight = "#FFFBEB";
+
   useEffect(() => {
     loadFormations();
+    loadServices();
+    loadApprenantsAffectations();
   }, []);
 
+  // Charger les formations
   const loadFormations = async () => {
     setLoading(true);
     try {
       const data = await formationAPI.getAllFormations();
       setFormations(data);
-      setSyncStatus({ synced: true, message: `✅ ${data.length} formations chargées depuis MongoDB` });
-      setTimeout(() => setSyncStatus({ synced: true, message: '✅ Connecté à MongoDB' }), 3000);
     } catch (error) {
-      console.error('Erreur:', error);
-      setError('Erreur lors du chargement des formations');
-      setSyncStatus({ synced: false, message: '⚠️ Erreur de connexion à MongoDB' });
+      setError("Erreur lors du chargement des formations");
     } finally {
       setLoading(false);
     }
   };
 
+  // Charger les services depuis l'API
+  const loadServices = async () => {
+    try {
+      const token = localStorage.getItem("token");
+      const response = await axios.get(`${API_URL}/services`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (response.data.success && response.data.data) {
+        setServices(response.data.data);
+      } else {
+        setServices([]);
+      }
+    } catch (error) {
+      console.error("Erreur chargement services:", error);
+      setServices([]);
+    }
+  };
+
+  // Charger le nombre réel d'apprenants affectés à chaque formation
+  const loadApprenantsAffectations = async () => {
+    try {
+      const token = localStorage.getItem("token");
+      const response = await axios.get(`${API_URL}/affectations`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (response.data.success) {
+        const affectations = response.data.data;
+
+        // Filtrer uniquement les affectations des apprenants
+        const apprenantsAffectations = affectations.filter(
+          (a) => a.userType === "apprenants",
+        );
+
+        // Compter le nombre d'apprenants par formation
+        const countMap = {};
+        apprenantsAffectations.forEach((affectation) => {
+          const formationId = affectation.formationId;
+          if (!countMap[formationId]) {
+            countMap[formationId] = 0;
+          }
+          countMap[formationId]++;
+        });
+
+        setApprenantsCount(countMap);
+        console.log("📊 Nombre d'apprenants par formation:", countMap);
+      }
+    } catch (error) {
+      console.error("Erreur chargement affectations:", error);
+    }
+  };
+
   const handleInputChange = (e) => {
-    const { name, value, type, checked } = e.target;
+    const { name, value } = e.target;
+    setFormData({ ...formData, [name]: value });
+  };
+
+  const openAddModal = (serviceName = "") => {
     setFormData({
-      ...formData,
-      [name]: type === 'checkbox' ? checked : value
-    });
-  };
-
-  const handleArrayChange = (field, value) => {
-    const items = value.split('\n').filter(item => item.trim());
-    setFormData({ ...formData, [field]: items });
-  };
-
-  const handleTagsChange = (value) => {
-    const tags = value.split(',').map(tag => tag.trim()).filter(tag => tag);
-    setFormData({ ...formData, tags });
-  };
-
-  const handleWilayasChange = (value) => {
-    const wilayas = value.split(',').map(w => w.trim()).filter(w => w);
-    setFormData({ ...formData, wilayas });
-  };
-
-  const resetForm = () => {
-    setFormData({
-      titre: '',
-      description: '',
-      domaine: '',
-      duree: '',
-      prix: 'Gratuit',
-      prerequis: '',
-      debouches: '',
-      wilayas: [],
-      placesDisponibles: '',
-      dateDebut: '',
-      formateur: '',
-      objectifs: [],
-      contenu: [],
-      image: '',
-      niveau: 'debutant',
-      statut: 'actif',
-      certificat: true,
-      tags: []
+      titre: "",
+      description: "",
+      domaine: serviceName,
+      duree: "",
+      dateDebut: "",
+      statut: "actif",
+      participants: 0,
     });
     setEditingFormation(null);
-    setShowForm(false);
+    setShowModal(true);
+  };
+
+  const openEditModal = (formation) => {
+    setEditingFormation(formation);
+    setFormData({
+      titre: formation.titre,
+      description: formation.description,
+      domaine: formation.domaine,
+      duree: formation.duree,
+      dateDebut: formation.dateDebut ? formation.dateDebut.split("T")[0] : "",
+      statut: formation.statut || "actif",
+      participants: formation.participants || 0,
+    });
+    setShowModal(true);
+  };
+
+  const closeModal = () => {
+    setShowModal(false);
+    setEditingFormation(null);
+    setFormData({
+      titre: "",
+      description: "",
+      domaine: "",
+      duree: "",
+      dateDebut: "",
+      statut: "actif",
+      participants: 0,
+    });
     setError(null);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
-    if (!formData.titre || !formData.description || !formData.duree || !formData.domaine) {
-      setError('Veuillez remplir tous les champs obligatoires');
+
+    if (
+      !formData.titre ||
+      !formData.description ||
+      !formData.duree ||
+      !formData.domaine ||
+      !formData.dateDebut
+    ) {
+      setError("Veuillez remplir tous les champs obligatoires");
       return;
     }
 
@@ -125,106 +216,97 @@ const FormationManagement = () => {
 
     try {
       let result;
-      
+
+      const dataToSend = {
+        titre: formData.titre,
+        description: formData.description,
+        domaine: formData.domaine,
+        duree: formData.duree,
+        dateDebut: formData.dateDebut,
+        statut: formData.statut,
+        participants: formData.participants || 0,
+      };
+
       if (editingFormation) {
-        // Mettre à jour la formation existante
-        result = await formationAPI.updateFormation(editingFormation._id, formData);
+        result = await formationAPI.updateFormation(
+          editingFormation._id,
+          dataToSend,
+        );
         if (result.success) {
-          setSuccess('Formation modifiée avec succès dans MongoDB !');
-          await loadFormations(); // Recharger la liste
+          setSuccess("Formation modifiée avec succès !");
+          await loadFormations();
+          closeModal();
         } else {
           setError(result.message);
         }
       } else {
-        // Créer une nouvelle formation
-        result = await formationAPI.createFormation(formData);
+        result = await formationAPI.createFormation(dataToSend);
         if (result.success) {
-          setSuccess('Formation ajoutée avec succès dans MongoDB !');
-          await loadFormations(); // Recharger la liste
+          setSuccess(`Formation "${formData.titre}" ajoutée avec succès !`);
+          await loadFormations();
+          closeModal();
         } else {
           setError(result.message);
         }
       }
-      
+
       if (result.success) {
-        resetForm();
         setTimeout(() => setSuccess(null), 3000);
       }
     } catch (error) {
-      setError('Erreur lors de l\'opération: ' + error.message);
+      setError("Erreur: " + error.message);
     } finally {
       setLoading(false);
     }
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Êtes-vous sûr de vouloir supprimer cette formation de MongoDB ?')) {
+    if (
+      window.confirm("Êtes-vous sûr de vouloir supprimer cette formation ?")
+    ) {
       setLoading(true);
       try {
         const result = await formationAPI.deleteFormation(id);
         if (result.success) {
-          setSuccess('Formation supprimée avec succès de MongoDB !');
-          await loadFormations(); // Recharger la liste
+          setSuccess("Formation supprimée avec succès !");
+          await loadFormations();
           setTimeout(() => setSuccess(null), 3000);
         } else {
           setError(result.message);
         }
       } catch (error) {
-        setError('Erreur lors de la suppression: ' + error.message);
+        setError("Erreur lors de la suppression");
       } finally {
         setLoading(false);
       }
     }
   };
 
-  const handleEdit = (formation) => {
-    setEditingFormation(formation);
-    setFormData({
-      titre: formation.titre,
-      description: formation.description,
-      domaine: formation.domaine,
-      duree: formation.duree,
-      prix: formation.prix || 'Gratuit',
-      prerequis: formation.prerequis || '',
-      debouches: formation.debouches || '',
-      wilayas: formation.wilayas || [],
-      placesDisponibles: formation.placesDisponibles || '',
-      dateDebut: formation.dateDebut ? formation.dateDebut.split('T')[0] : '',
-      formateur: formation.formateur || '',
-      objectifs: formation.objectifs || [],
-      contenu: formation.contenu || [],
-      image: formation.image || '',
-      niveau: formation.niveau || 'debutant',
-      statut: formation.statut || 'actif',
-      certificat: formation.certificat !== undefined ? formation.certificat : true,
-      tags: formation.tags || []
-    });
-    setShowForm(true);
-  };
-
   const duplicateFormation = async (formation) => {
     setLoading(true);
     try {
       const newFormation = {
-        ...formation,
         titre: `${formation.titre} (Copie)`,
-        placesDisponibles: formation.placesDisponibles,
-        dateDebut: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], // +7 jours
+        description: formation.description,
+        domaine: formation.domaine,
+        duree: formation.duree,
+        dateDebut: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .split("T")[0],
+        statut: "actif",
+        participants: 0,
       };
-      delete newFormation._id;
-      delete newFormation.createdAt;
-      delete newFormation.updatedAt;
-      
+
       const result = await formationAPI.createFormation(newFormation);
       if (result.success) {
-        setSuccess('Formation dupliquée avec succès dans MongoDB !');
+        setSuccess("Formation dupliquée avec succès !");
         await loadFormations();
         setTimeout(() => setSuccess(null), 3000);
       } else {
         setError(result.message);
       }
     } catch (error) {
-      setError('Erreur lors de la duplication: ' + error.message);
+      setError("Erreur lors de la duplication");
     } finally {
       setLoading(false);
     }
@@ -233,707 +315,656 @@ const FormationManagement = () => {
   const toggleStatut = async (formation) => {
     setLoading(true);
     try {
-      const newStatut = formation.statut === 'actif' ? 'inactif' : 'actif';
-      const result = await formationAPI.updateFormation(formation._id, { statut: newStatut });
+      const newStatut = formation.statut === "actif" ? "inactif" : "actif";
+      const result = await formationAPI.updateFormation(formation._id, {
+        statut: newStatut,
+      });
       if (result.success) {
-        setSuccess(`Formation ${newStatut === 'actif' ? 'activée' : 'désactivée'} avec succès !`);
+        setSuccess(
+          `Formation ${newStatut === "actif" ? "activée" : "désactivée"} avec succès !`,
+        );
         await loadFormations();
         setTimeout(() => setSuccess(null), 3000);
       } else {
         setError(result.message);
       }
     } catch (error) {
-      setError('Erreur lors du changement de statut: ' + error.message);
+      setError("Erreur lors du changement de statut");
     } finally {
       setLoading(false);
     }
   };
 
-  const filteredFormations = formations.filter(f => {
-    const matchesSearch = f.titre?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         f.description?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesCategory = !selectedCategory || f.domaine === selectedCategory;
-    const matchesStatus = selectedStatus === 'all' || f.statut === selectedStatus;
-    return matchesSearch && matchesCategory && matchesStatus;
+  const filteredFormations = formations.filter((f) => {
+    const matchesSearch =
+      f.titre?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      f.description?.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesService = !selectedService || f.domaine === selectedService;
+    const matchesStatus =
+      selectedStatus === "all" || f.statut === selectedStatus;
+    return matchesSearch && matchesService && matchesStatus;
   });
 
-  const categories = [
-    'Services Postaux',
-    'Monétique & IT',
-    'Gestion Financière',
-    'Développement Web',
-    'Soft Skills',
-    'Marketing Digital',
-    'Gestion de Projet',
-    'Langues',
-    'Informatique',
-    'Finance'
-  ];
-
-  const niveaux = [
-    { value: 'debutant', label: 'Débutant', color: 'bg-green-100 text-green-800' },
-    { value: 'intermediaire', label: 'Intermédiaire', color: 'bg-blue-100 text-blue-800' },
-    { value: 'avance', label: 'Avancé', color: 'bg-purple-100 text-purple-800' }
-  ];
+  const getServiceIcon = (serviceNom) => {
+    const service = services.find((s) => s.nom === serviceNom);
+    return getIconComponent(service?.icon || "Building2");
+  };
 
   const getStatutBadge = (statut) => {
-    if (statut === 'actif') {
-      return <span className="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs font-medium">Actif</span>;
+    if (statut === "actif") {
+      return (
+        <span className="px-2 py-1 bg-green-100 text-green-700 rounded-lg text-xs font-medium">
+          Actif
+        </span>
+      );
     }
-    return <span className="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs font-medium">Inactif</span>;
+    return (
+      <span className="px-2 py-1 bg-gray-100 text-gray-500 rounded-lg text-xs font-medium">
+        Inactif
+      </span>
+    );
   };
 
-  const getNiveauBadge = (niveau) => {
-    const n = niveaux.find(n => n.value === niveau);
-    return <span className={`px-2 py-1 rounded-full text-xs font-medium ${n?.color || 'bg-gray-100 text-gray-800'}`}>{n?.label || niveau}</span>;
+  // Obtenir le nombre réel d'apprenants pour une formation
+  const getRealApprenantsCount = (formationId) => {
+    return apprenantsCount[formationId] || 0;
   };
+
+  const totalFormations = formations.length;
+  const activeFormations = formations.filter(
+    (f) => f.statut === "actif",
+  ).length;
+  const servicesCouverts = new Set(
+    formations.map((f) => f.domaine).filter(Boolean),
+  ).size;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
-      <div className="container mx-auto px-4 py-8">
+    <div className="min-h-screen bg-gray-50">
+      <div className="max-w-[1400px] mx-auto p-5">
         {/* Header */}
-        <div className="bg-white rounded-2xl shadow-xl mb-8 overflow-hidden">
-          <div className="bg-gradient-to-r from-blue-600 to-purple-600 px-8 py-6">
-            <div className="flex justify-between items-center">
-              <div>
-                <h1 className="text-3xl font-bold text-white mb-2 flex items-center gap-2">
-                  <BookOpen size={32} />
-                  Gestion des Formations
-                </h1>
-                <p className="text-blue-100">
-                  Gérez les formations directement dans MongoDB
-                </p>
-              </div>
-              <div className={`px-3 py-1 rounded-full text-sm font-medium flex items-center gap-2 ${
-                syncStatus.synced ? 'bg-green-500/20 text-green-200' : 'bg-red-500/20 text-red-200'
-              }`}>
-                <Database size={14} />
-                {syncStatus.message}
-              </div>
-            </div>
-          </div>
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold text-gray-800 mb-1">
+            Gestion des Formations
+          </h1>
+          <p className="text-sm text-gray-500">Algérie Poste - Béjaïa</p>
+        </div>
 
-          {/* Stats Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-6 p-8 bg-gray-50">
-            <div className="bg-white rounded-xl p-6 shadow-md">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-gray-500 text-sm">Total formations</p>
-                  <p className="text-3xl font-bold text-gray-800">{formations.length}</p>
-                </div>
-                <div className="bg-blue-100 rounded-full p-3">
-                  <Database className="text-blue-600" size={24} />
-                </div>
-              </div>
-            </div>
-            <div className="bg-white rounded-xl p-6 shadow-md">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-gray-500 text-sm">Formations actives</p>
-                  <p className="text-3xl font-bold text-green-600">
-                    {formations.filter(f => f.statut === 'actif').length}
-                  </p>
-                </div>
-                <div className="bg-green-100 rounded-full p-3">
-                  <CheckCircle className="text-green-600" size={24} />
-                </div>
-              </div>
-            </div>
-            <div className="bg-white rounded-xl p-6 shadow-md">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-gray-500 text-sm">Total places</p>
-                  <p className="text-3xl font-bold text-orange-600">
-                    {formations.reduce((acc, f) => acc + (f.placesDisponibles || 0), 0)}
-                  </p>
-                </div>
-                <div className="bg-orange-100 rounded-full p-3">
-                  <Users className="text-orange-600" size={24} />
-                </div>
-              </div>
-            </div>
-            <div className="bg-white rounded-xl p-6 shadow-md">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-gray-500 text-sm">Taux d'occupation</p>
-                  <p className="text-3xl font-bold text-purple-600">
-                    {Math.round((formations.reduce((acc, f) => acc + (f.inscrits || 0), 0) / 
-                                formations.reduce((acc, f) => acc + (f.placesDisponibles || 1), 0)) * 100)}%
-                  </p>
-                </div>
-                <div className="bg-purple-100 rounded-full p-3">
-                  <Target className="text-purple-600" size={24} />
-                </div>
-              </div>
-            </div>
+        {/* 3 Stats Cards */}
+        <div className="grid grid-cols-3 gap-4 mb-6">
+          <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+            <p className="text-xs text-gray-400 uppercase tracking-wider mb-1">
+              TOTAL FORMATIONS
+            </p>
+            <p className="text-3xl font-bold text-gray-800">
+              {totalFormations}
+            </p>
+          </div>
+          <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+            <p className="text-xs text-gray-400 uppercase tracking-wider mb-1">
+              FORMATIONS ACTIVES
+            </p>
+            <p className="text-3xl font-bold text-green-500">
+              {activeFormations}
+            </p>
+          </div>
+          <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+            <p className="text-xs text-gray-400 uppercase tracking-wider mb-1">
+              SERVICES COUVERTS
+            </p>
+            <p className="text-3xl font-bold" style={{ color: "#FFC107" }}>
+              {servicesCouverts}/{services.length}
+            </p>
           </div>
         </div>
 
-        {/* Main Content */}
-        <div className="bg-white rounded-2xl shadow-xl overflow-hidden">
-          {/* Toolbar */}
-          <div className="p-6 border-b border-gray-200">
-            <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-              <button
-                onClick={() => {
-                  resetForm();
-                  setShowForm(true);
-                }}
-                className="bg-gradient-to-r from-green-500 to-green-600 text-white px-6 py-3 rounded-xl hover:from-green-600 hover:to-green-700 transition-all flex items-center gap-2 shadow-md"
-              >
-                <Plus size={20} />
-                Ajouter une formation à MongoDB
-              </button>
-              
-              <div className="flex gap-3">
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
-                  <input
-                    type="text"
-                    placeholder="Rechercher une formation..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="pl-10 pr-4 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 w-64"
-                  />
-                </div>
-                
-                <select
-                  value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="px-4 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="">Toutes catégories</option>
-                  {categories.map(cat => (
-                    <option key={cat} value={cat}>{cat}</option>
-                  ))}
-                </select>
-                
-                <select
-                  value={selectedStatus}
-                  onChange={(e) => setSelectedStatus(e.target.value)}
-                  className="px-4 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="all">Tous statuts</option>
-                  <option value="actif">Actifs</option>
-                  <option value="inactif">Inactifs</option>
-                </select>
+        {/* Messages */}
+        {success && (
+          <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg text-green-800 text-sm flex items-center gap-2">
+            <CheckCircle size={16} /> {success}
+          </div>
+        )}
+        {error && !showModal && (
+          <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-800 text-sm flex items-center gap-2">
+            <AlertCircle size={16} /> {error}
+          </div>
+        )}
 
-                <button
-                  onClick={loadFormations}
-                  className="px-4 py-2 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 transition-colors flex items-center gap-2"
-                  title="Synchroniser avec MongoDB"
-                >
-                  <RefreshCw size={18} />
-                  Sync
-                </button>
-              </div>
+        {/* Interface en 2 colonnes */}
+        <div className="flex gap-6">
+          {/* COLONNE GAUCHE - Liste des services (30%) */}
+          <div className="w-[30%] bg-white rounded-xl border border-gray-200 overflow-hidden h-fit">
+            <div
+              className="p-4 border-b border-gray-200"
+              style={{ backgroundColor: primaryLight }}
+            >
+              <h2 className="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                <Building2 size={16} /> Services d'Algérie Poste
+              </h2>
+            </div>
+            <div className="divide-y divide-gray-100">
+              {services.length === 0 ? (
+                <div className="p-8 text-center">
+                  <p className="text-gray-400 text-xs">
+                    Aucun service disponible
+                  </p>
+                  <p className="text-gray-400 text-xs mt-1">
+                    Créez des services dans l'onglet "Services"
+                  </p>
+                </div>
+              ) : (
+                services.map((service) => {
+                  const formationsCount = formations.filter(
+                    (f) => f.domaine === service.nom,
+                  ).length;
+                  const activeCount = formations.filter(
+                    (f) => f.domaine === service.nom && f.statut === "actif",
+                  ).length;
+
+                  return (
+                    <div
+                      key={service._id || service.id}
+                      className="p-4 hover:bg-gray-50 transition-colors"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <span className="text-gray-500">
+                            {getIconComponent(service.icon)}
+                          </span>
+                          <div>
+                            <p className="text-sm font-medium text-gray-800">
+                              {service.nom}
+                            </p>
+                            <p className="text-xs text-gray-400 mt-0.5">
+                              {activeCount} active
+                              {activeCount !== 1 ? "s" : ""} / {formationsCount}{" "}
+                              totale{formationsCount !== 1 ? "s" : ""}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => openAddModal(service.nom)}
+                          className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors"
+                          style={{
+                            backgroundColor: primaryLight,
+                            color: "#FFC107",
+                          }}
+                          title="Ajouter une formation"
+                        >
+                          <Plus size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
 
-          {/* Messages */}
-          {success && (
-            <div className="mx-6 mt-6 p-4 bg-green-50 border border-green-200 rounded-xl flex items-center gap-3">
-              <CheckCircle className="text-green-600" size={20} />
-              <span className="text-green-800">{success}</span>
-            </div>
-          )}
-          
-          {error && (
-            <div className="mx-6 mt-6 p-4 bg-red-50 border border-red-200 rounded-xl flex items-center gap-3">
-              <AlertCircle className="text-red-600" size={20} />
-              <span className="text-red-800">{error}</span>
-            </div>
-          )}
+          {/* COLONNE DROITE - Liste des formations (70%) */}
+          <div className="w-[70%] bg-white rounded-xl border border-gray-200 overflow-hidden">
+            {/* Barre de filtres */}
+            <div
+              className="p-4 border-b border-gray-200"
+              style={{ backgroundColor: primaryLight }}
+            >
+              <div className="flex flex-wrap justify-between items-center gap-3">
+                <button
+                  onClick={() => openAddModal("")}
+                  className="text-gray-900 px-4 py-2 rounded-lg text-sm flex items-center gap-2 transition-colors hover:opacity-80 font-medium"
+                  style={{ backgroundColor: primaryColor }}
+                >
+                  <Plus size={14} />
+                  Nouvelle formation
+                </button>
 
-          {/* Formulaire d'ajout/modification */}
-          {showForm && (
-            <div className="m-6 p-6 bg-gradient-to-br from-gray-50 to-white rounded-xl border border-gray-200 shadow-lg">
-              <h3 className="text-xl font-bold mb-6 flex items-center gap-2">
-                {editingFormation ? (
-                  <>✏️ Modifier la formation dans MongoDB</>
-                ) : (
-                  <>➕ Ajouter une formation à MongoDB</>
-                )}
-              </h3>
-              <form onSubmit={handleSubmit}>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Titre de la formation *</label>
+                <div className="flex gap-2">
+                  <div className="relative">
+                    <Search
+                      className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400"
+                      size={14}
+                    />
                     <input
                       type="text"
-                      name="titre"
-                      value={formData.titre}
-                      onChange={handleInputChange}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      placeholder="Ex: Agent des Services Postaux"
-                      required
+                      placeholder="Rechercher..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="pl-7 pr-2 py-1.5 border border-gray-200 rounded-lg text-xs w-40 bg-white"
                     />
                   </div>
-                  
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Description *</label>
-                    <textarea
-                      name="description"
-                      value={formData.description}
-                      onChange={handleInputChange}
-                      rows="3"
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      placeholder="Description détaillée de la formation..."
-                      required
-                    />
-                  </div>
-                  
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Domaine *</label>
-                    <select
-                      name="domaine"
-                      value={formData.domaine}
-                      onChange={handleInputChange}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      required
+
+                  <select
+                    value={selectedStatus}
+                    onChange={(e) => setSelectedStatus(e.target.value)}
+                    className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs bg-white"
+                  >
+                    <option value="all">Tous statuts</option>
+                    <option value="actif">Actifs</option>
+                    <option value="inactif">Inactifs</option>
+                  </select>
+
+                  <select
+                    value={selectedService}
+                    onChange={(e) => setSelectedService(e.target.value)}
+                    className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs bg-white"
+                  >
+                    <option value="">Tous les services</option>
+                    {services.map((service) => (
+                      <option
+                        key={service._id || service.id}
+                        value={service.nom}
+                      >
+                        {service.nom}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    onClick={() => {
+                      loadFormations();
+                      loadApprenantsAffectations();
+                    }}
+                    className="p-1.5 bg-white border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors"
+                  >
+                    <RefreshCw size={14} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Liste des formations */}
+            <div className="p-4">
+              {loading && (
+                <div className="text-center py-10">
+                  <RefreshCw
+                    className="mx-auto text-gray-300 animate-spin"
+                    size={32}
+                  />
+                  <p className="text-gray-400 text-xs mt-2">Chargement...</p>
+                </div>
+              )}
+
+              {!loading && filteredFormations.length === 0 && (
+                <div className="text-center py-10">
+                  <Database className="mx-auto text-gray-200" size={40} />
+                  <p className="text-gray-400 text-xs mt-2">
+                    Aucune formation trouvée
+                  </p>
+                </div>
+              )}
+
+              {!loading && filteredFormations.length > 0 && (
+                <div className="space-y-3">
+                  {filteredFormations.map((formation) => (
+                    <div
+                      key={formation._id}
+                      className="border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow"
                     >
-                      <option value="">Sélectionner un domaine</option>
-                      {categories.map(cat => (
-                        <option key={cat} value={cat}>{cat}</option>
-                      ))}
-                    </select>
-                  </div>
-                  
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Niveau *</label>
-                    <select
-                      name="niveau"
-                      value={formData.niveau}
-                      onChange={handleInputChange}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                    >
-                      {niveaux.map(n => (
-                        <option key={n.value} value={n.value}>{n.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Durée *</label>
-                    <div className="relative">
-                      <Clock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
-                      <input
-                        type="text"
-                        name="duree"
-                        value={formData.duree}
-                        onChange={handleInputChange}
-                        className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                        placeholder="6 mois (3 mois théorie + 3 mois stage)"
-                        required
-                      />
+                      <div className="flex justify-between items-start mb-3">
+                        <div>
+                          <div className="flex items-center gap-2 mb-1">
+                            {getServiceIcon(formation.domaine)}
+                            <span className="text-xs text-gray-500">
+                              {formation.domaine}
+                            </span>
+                          </div>
+                          <h4 className="font-semibold text-gray-800">
+                            {formation.titre}
+                          </h4>
+                        </div>
+                        {getStatutBadge(formation.statut)}
+                      </div>
+
+                      <p className="text-gray-500 text-xs mb-3 leading-relaxed line-clamp-2">
+                        {formation.description}
+                      </p>
+
+                      <div className="flex items-center justify-between text-xs text-gray-400 mb-3">
+                        <div className="flex items-center gap-2">
+                          <Clock size={12} />
+                          <span>⏱️ {formation.duree}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Users size={12} />
+                          <span>
+                            👥 {getRealApprenantsCount(formation._id)}{" "}
+                            apprenant(s) affecté(s)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Calendar size={12} />
+                          <span>
+                            📅{" "}
+                            {formation.dateDebut
+                              ? new Date(
+                                  formation.dateDebut,
+                                ).toLocaleDateString()
+                              : "À venir"}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-2 pt-3 border-t border-gray-100">
+                        <button
+                          onClick={() => setShowDetails(formation)}
+                          className="flex-1 py-1.5 bg-gray-50 rounded-md text-xs flex items-center justify-center gap-1 hover:bg-gray-100 transition-colors"
+                        >
+                          <Eye size={10} /> Détails
+                        </button>
+                        <button
+                          onClick={() => duplicateFormation(formation)}
+                          className="p-1.5 bg-gray-50 rounded-md hover:bg-gray-100 transition-colors"
+                          title="Dupliquer"
+                        >
+                          <Copy size={12} />
+                        </button>
+                        <button
+                          onClick={() => toggleStatut(formation)}
+                          className="p-1.5 bg-gray-50 rounded-md hover:bg-gray-100 transition-colors"
+                          title={
+                            formation.statut === "actif"
+                              ? "Désactiver"
+                              : "Activer"
+                          }
+                        >
+                          {formation.statut === "actif" ? (
+                            <X size={12} />
+                          ) : (
+                            <CheckCircle size={12} />
+                          )}
+                        </button>
+                        <button
+                          onClick={() => openEditModal(formation)}
+                          className="p-1.5 bg-gray-50 rounded-md transition-colors"
+                          style={{ color: "#FFC107" }}
+                          title="Modifier"
+                        >
+                          <Edit size={12} />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(formation._id)}
+                          className="p-1.5 bg-gray-50 rounded-md text-red-500 hover:bg-red-50 transition-colors"
+                          title="Supprimer"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
                     </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* MODAL Formulaire */}
+      {showModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white w-full max-w-lg rounded-2xl shadow-xl max-h-[90vh] flex flex-col">
+            <div className="p-5 border-b border-gray-200 flex items-center gap-3">
+              <button
+                onClick={closeModal}
+                className="p-1 hover:bg-gray-100 rounded-lg transition-colors"
+                title="Fermer"
+              >
+                <ArrowLeft size={20} className="text-gray-500" />
+              </button>
+              <h3 className="text-lg font-semibold text-gray-800">
+                {editingFormation
+                  ? "Modifier la formation"
+                  : "Nouvelle formation"}
+              </h3>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5">
+              <form
+                id="formation-form"
+                onSubmit={handleSubmit}
+                className="flex flex-col gap-5"
+              >
+                {error && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-800 text-sm flex items-center gap-2">
+                    <AlertCircle size={16} /> {error}
                   </div>
-                  
+                )}
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Titre de la formation{" "}
+                    <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="titre"
+                    value={formData.titre}
+                    onChange={handleInputChange}
+                    placeholder="Ex: Formation Excel Avancé"
+                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Description <span className="text-red-500">*</span>
+                  </label>
+                  <textarea
+                    name="description"
+                    value={formData.description}
+                    onChange={handleInputChange}
+                    rows="4"
+                    placeholder="Décrivez le contenu de la formation..."
+                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent resize-none"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Service concerné <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    name="domaine"
+                    value={formData.domaine}
+                    onChange={handleInputChange}
+                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent"
+                    required
+                  >
+                    <option value="">Sélectionner un service</option>
+                    {services.map((service) => (
+                      <option
+                        key={service._id || service.id}
+                        value={service.nom}
+                      >
+                        {service.nom}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Prix</label>
-                    <div className="relative">
-                      <DollarSign className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
-                      <input
-                        type="text"
-                        name="prix"
-                        value={formData.prix}
-                        onChange={handleInputChange}
-                        className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                        placeholder="Gratuit / 15 000 DZD"
-                      />
-                    </div>
-                  </div>
-                  
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Places disponibles *</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Durée <span className="text-red-500">*</span>
+                    </label>
                     <input
-                      type="number"
-                      name="placesDisponibles"
-                      value={formData.placesDisponibles}
+                      type="text"
+                      name="duree"
+                      value={formData.duree}
                       onChange={handleInputChange}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      placeholder="120"
+                      placeholder="Ex: 3 mois"
+                      className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent"
                       required
                     />
                   </div>
-                  
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Date de début *</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Date de début <span className="text-red-500">*</span>
+                    </label>
                     <input
                       type="date"
                       name="dateDebut"
                       value={formData.dateDebut}
                       onChange={handleInputChange}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                      className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent"
                       required
                     />
                   </div>
-                  
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Formateur</label>
-                    <input
-                      type="text"
-                      name="formateur"
-                      value={formData.formateur}
-                      onChange={handleInputChange}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      placeholder="Nom du formateur"
-                    />
-                  </div>
-                  
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Image URL</label>
-                    <input
-                      type="text"
-                      name="image"
-                      value={formData.image}
-                      onChange={handleInputChange}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      placeholder="https://..."
-                    />
-                  </div>
-                  
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Statut</label>
-                    <select
-                      name="statut"
-                      value={formData.statut}
-                      onChange={handleInputChange}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="actif">Actif</option>
-                      <option value="inactif">Inactif</option>
-                    </select>
-                  </div>
-                  
-                  <div className="md:col-span-2">
-                    <label className="flex items-center gap-3">
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Nombre de participants (estimation)
+                  </label>
+                  <input
+                    type="number"
+                    name="participants"
+                    value={formData.participants}
+                    onChange={handleInputChange}
+                    min="0"
+                    placeholder="0"
+                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-transparent"
+                  />
+                  <p className="text-xs text-gray-400 mt-1">
+                    ⚠️ Le nombre réel d'apprenants sera mis à jour
+                    automatiquement selon les affectations
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Statut
+                  </label>
+                  <div className="flex gap-4">
+                    <label className="flex items-center gap-2 cursor-pointer">
                       <input
-                        type="checkbox"
-                        name="certificat"
-                        checked={formData.certificat}
+                        type="radio"
+                        name="statut"
+                        value="actif"
+                        checked={formData.statut === "actif"}
                         onChange={handleInputChange}
-                        className="w-4 h-4 text-blue-600 rounded"
+                        className="w-4 h-4"
+                        style={{ accentColor: "#FFC107" }}
                       />
-                      <span className="text-sm font-medium text-gray-700">Certificat de fin de formation</span>
+                      <span className="text-sm text-gray-700">Actif</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="statut"
+                        value="inactif"
+                        checked={formData.statut === "inactif"}
+                        onChange={handleInputChange}
+                        className="w-4 h-4"
+                      />
+                      <span className="text-sm text-gray-700">Inactif</span>
                     </label>
                   </div>
-                  
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Prérequis</label>
-                    <textarea
-                      name="prerequis"
-                      value={formData.prerequis}
-                      onChange={handleInputChange}
-                      rows="2"
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      placeholder="Baccalauréat toutes séries confondues"
-                    />
-                  </div>
-                  
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Débouchés</label>
-                    <textarea
-                      name="debouches"
-                      value={formData.debouches}
-                      onChange={handleInputChange}
-                      rows="2"
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      placeholder="Agent postal, Chef de bureau postal, Responsable clientèle..."
-                    />
-                  </div>
-                  
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Objectifs (un par ligne)</label>
-                    <textarea
-                      value={formData.objectifs.join('\n')}
-                      onChange={(e) => handleArrayChange('objectifs', e.target.value)}
-                      rows="3"
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      placeholder="Maîtriser l'accueil client&#10;Gérer le courrier et les colis&#10;Utiliser les outils postaux"
-                    />
-                  </div>
-                  
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Contenu du cours (un par ligne)</label>
-                    <textarea
-                      value={formData.contenu.join('\n')}
-                      onChange={(e) => handleArrayChange('contenu', e.target.value)}
-                      rows="4"
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      placeholder="Module 1: Introduction&#10;Module 2: Gestion du courrier&#10;Module 3: Accueil client"
-                    />
-                  </div>
-                  
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Tags (séparés par des virgules)</label>
-                    <input
-                      type="text"
-                      value={formData.tags.join(', ')}
-                      onChange={(e) => handleTagsChange(e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      placeholder="services postaux, agent, clientèle"
-                    />
-                  </div>
-                  
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Wilayas (séparées par des virgules)</label>
-                    <input
-                      type="text"
-                      value={formData.wilayas.join(', ')}
-                      onChange={(e) => handleWilayasChange(e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      placeholder="Alger, Oran, Constantine"
-                    />
-                  </div>
-                </div>
-                
-                <div className="flex gap-3 mt-6">
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="flex-1 bg-gradient-to-r from-blue-500 to-blue-600 text-white px-6 py-3 rounded-lg hover:from-blue-600 hover:to-blue-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    <Database size={18} />
-                    {loading ? 'Traitement...' : (editingFormation ? 'Mettre à jour dans MongoDB' : 'Ajouter à MongoDB')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={resetForm}
-                    className="px-6 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-                  >
-                    Annuler
-                  </button>
                 </div>
               </form>
             </div>
-          )}
 
-          {/* Liste des formations */}
-          <div className="p-6">
-            <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
-              <Cloud size={18} />
-              Formations MongoDB ({filteredFormations.length})
-            </h3>
-            
-            {loading && (
-              <div className="text-center py-12">
-                <RefreshCw className="mx-auto text-gray-400 mb-4 animate-spin" size={48} />
-                <p className="text-gray-500">Chargement des formations...</p>
-              </div>
-            )}
-            
-            {!loading && filteredFormations.length === 0 && (
-              <div className="text-center py-12">
-                <Database className="mx-auto text-gray-400 mb-4" size={48} />
-                <p className="text-gray-500">Aucune formation trouvée dans MongoDB</p>
-              </div>
-            )}
-            
-            {!loading && filteredFormations.length > 0 && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-                {filteredFormations.map(formation => (
-                  <div key={formation._id} className="bg-white border border-gray-200 rounded-xl hover:shadow-xl transition-all duration-300 overflow-hidden">
-                    {/* Image */}
-                    <div className="relative h-48 overflow-hidden">
-                      <img 
-                        src={formation.image || 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=400&h=300&fit=crop'} 
-                        alt={formation.titre}
-                        className="w-full h-full object-cover hover:scale-110 transition-transform duration-500"
-                      />
-                      <div className="absolute top-4 right-4 flex gap-2">
-                        {getStatutBadge(formation.statut)}
-                      </div>
-                      <div className="absolute bottom-4 left-4 flex gap-2">
-                        {getNiveauBadge(formation.niveau)}
-                      </div>
-                      <div className="absolute bottom-4 right-4">
-                        <span className="px-2 py-1 bg-blue-500/90 text-white rounded-full text-xs font-medium flex items-center gap-1">
-                          <Database size={10} />
-                          MongoDB
-                        </span>
-                      </div>
-                    </div>
-                    
-                    <div className="p-5">
-                      <div className="flex justify-between items-start mb-2">
-                        <h4 className="text-lg font-bold text-gray-800 flex-1">{formation.titre}</h4>
-                        <div className="flex items-center gap-1 bg-yellow-50 px-2 py-1 rounded-lg">
-                          <Star size={14} className="fill-yellow-500 text-yellow-500" />
-                          <span className="text-sm font-medium text-yellow-700">{formation.note || 4.5}</span>
-                        </div>
-                      </div>
-                      
-                      <p className="text-gray-600 text-sm mb-3 line-clamp-2">{formation.description}</p>
-                      
-                      <div className="flex items-center gap-4 mb-3 text-sm text-gray-500">
-                        <span className="flex items-center gap-1">
-                          <Clock size={14} /> {formation.duree}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <DollarSign size={14} className="text-green-600" />
-                          <span className="text-green-600 font-medium">{formation.prix || 'Gratuit'}</span>
-                        </span>
-                      </div>
-                      
-                      <div className="flex items-center gap-4 mb-3 text-sm">
-                        <span className="flex items-center gap-1 text-gray-500">
-                          <Users size={14} />
-                          {formation.inscrits || 0}/{formation.placesDisponibles} places
-                        </span>
-                        <span className="flex items-center gap-1 text-gray-500">
-                          <Calendar size={14} />
-                          {formation.dateDebut ? new Date(formation.dateDebut).toLocaleDateString() : 'À venir'}
-                        </span>
-                      </div>
-                      
-                      {formation.wilayas && formation.wilayas.length > 0 && (
-                        <p className="text-xs text-gray-500 mb-3 flex items-center gap-1">
-                          <MapPin size={12} />
-                          {formation.wilayas.slice(0, 3).join(', ')}
-                          {formation.wilayas.length > 3 && ` +${formation.wilayas.length - 3}`}
-                        </p>
-                      )}
-                      
-                      <div className="flex flex-wrap gap-1 mb-4">
-                        {formation.tags?.slice(0, 3).map(tag => (
-                          <span key={tag} className="px-2 py-1 bg-gray-100 text-gray-600 rounded-full text-xs">
-                            #{tag}
-                          </span>
-                        ))}
-                        {formation.tags?.length > 3 && (
-                          <span className="px-2 py-1 bg-gray-100 text-gray-600 rounded-full text-xs">
-                            +{formation.tags.length - 3}
-                          </span>
-                        )}
-                      </div>
-                      
-                      <div className="flex gap-2 pt-3 border-t border-gray-100">
-                        <button
-                          onClick={() => setShowDetails(formation)}
-                          className="flex-1 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors text-sm font-medium flex items-center justify-center gap-1"
-                        >
-                          <Eye size={14} />
-                          Détails
-                        </button>
-                        <button
-                          onClick={() => duplicateFormation(formation)}
-                          className="p-2 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-                          title="Dupliquer"
-                        >
-                          <Copy size={16} />
-                        </button>
-                        <button
-                          onClick={() => toggleStatut(formation)}
-                          className={`p-2 rounded-lg transition-colors ${
-                            formation.statut === 'actif' 
-                              ? 'text-red-600 hover:bg-red-50' 
-                              : 'text-green-600 hover:bg-green-50'
-                          }`}
-                          title={formation.statut === 'actif' ? 'Désactiver' : 'Activer'}
-                        >
-                          {formation.statut === 'actif' ? <X size={16} /> : <CheckCircle size={16} />}
-                        </button>
-                        <button
-                          onClick={() => handleEdit(formation)}
-                          className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                          title="Modifier"
-                        >
-                          <Edit size={16} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(formation._id)}
-                          className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                          title="Supprimer"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
+            <div className="p-5 border-t border-gray-200 bg-gray-50 rounded-b-2xl flex gap-3">
+              <button
+                type="button"
+                onClick={closeModal}
+                className="flex-1 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                form="formation-form"
+                disabled={loading}
+                className="flex-1 py-2.5 rounded-xl text-sm font-medium text-gray-900 transition-colors hover:opacity-80 disabled:opacity-50 disabled:cursor-not-allowed"
+                style={{ backgroundColor: primaryColor }}
+              >
+                {loading ? (
+                  <div className="flex items-center justify-center gap-2">
+                    <RefreshCw size={16} className="animate-spin" />
+                    Traitement...
                   </div>
-                ))}
-              </div>
-            )}
+                ) : editingFormation ? (
+                  "Modifier"
+                ) : (
+                  "Créer"
+                )}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Modal Détails - Garder le même code que précédemment */}
+      {/* MODAL Détails */}
       {showDetails && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
-            <div className="bg-gradient-to-r from-blue-600 to-purple-600 p-6 text-white sticky top-0">
-              <div className="flex justify-between items-center">
-                <h3 className="text-xl font-bold flex items-center gap-2">
-                  <Database size={20} />
-                  Détails de la formation (MongoDB)
-                </h3>
-                <button onClick={() => setShowDetails(null)} className="hover:bg-white/20 p-2 rounded-lg">
-                  <X size={20} />
-                </button>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-xl max-h-[90vh] flex flex-col">
+            <div className="p-5 border-b border-gray-200 flex justify-between items-center">
+              <h3 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
+                {getServiceIcon(showDetails.domaine)} {showDetails.titre}
+              </h3>
+              <button
+                onClick={() => setShowDetails(null)}
+                className="p-1 hover:bg-gray-100 rounded-lg transition-colors"
+              >
+                <X size={20} className="text-gray-500" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5">
+              <div className="space-y-4">
+                <div className="p-4 bg-gray-50 rounded-xl">
+                  <p className="text-gray-400 text-xs mb-1">Description</p>
+                  <p className="text-gray-600 text-sm">
+                    {showDetails.description}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 p-4 bg-gray-50 rounded-xl">
+                  <div>
+                    <p className="text-gray-400 text-xs mb-1">Durée</p>
+                    <p className="font-medium text-gray-800">
+                      {showDetails.duree}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-gray-400 text-xs mb-1">Service</p>
+                    <p className="font-medium text-gray-800">
+                      {showDetails.domaine}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-gray-400 text-xs mb-1">
+                      Apprenants affectés
+                    </p>
+                    <p className="font-medium text-gray-800">
+                      👥 {getRealApprenantsCount(showDetails._id)} apprenant(s)
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-gray-400 text-xs mb-1">Date début</p>
+                    <p className="font-medium text-gray-800">
+                      {showDetails.dateDebut
+                        ? new Date(showDetails.dateDebut).toLocaleDateString()
+                        : "À venir"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-gray-400 text-xs mb-1">Statut</p>
+                    {getStatutBadge(showDetails.statut)}
+                  </div>
+                </div>
               </div>
             </div>
-            
-            <div className="p-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <img 
-                    src={showDetails.image || 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=400&h=300&fit=crop'} 
-                    alt={showDetails.titre}
-                    className="w-full h-64 object-cover rounded-xl"
-                  />
-                </div>
-                <div>
-                  <h4 className="text-2xl font-bold text-gray-800 mb-2">{showDetails.titre}</h4>
-                  <div className="flex gap-2 mb-4 flex-wrap">
-                    {getStatutBadge(showDetails.statut)}
-                    {getNiveauBadge(showDetails.niveau)}
-                  </div>
-                  <p className="text-gray-600 mb-4">{showDetails.description}</p>
-                  <div className="space-y-2 text-sm">
-                    <p className="flex items-center gap-2"><Clock size={16} /> Durée: {showDetails.duree}</p>
-                    <p className="flex items-center gap-2"><DollarSign size={16} /> Prix: {showDetails.prix || 'Gratuit'}</p>
-                    <p className="flex items-center gap-2"><Users size={16} /> Formateur: {showDetails.formateur || 'À définir'}</p>
-                    <p className="flex items-center gap-2"><Calendar size={16} /> Date début: {new Date(showDetails.dateDebut).toLocaleDateString()}</p>
-                    <p className="flex items-center gap-2"><Users size={16} /> Places: {showDetails.inscrits || 0}/{showDetails.placesDisponibles}</p>
-                    {showDetails.wilayas && showDetails.wilayas.length > 0 && (
-                      <p className="flex items-center gap-2"><MapPin size={16} /> Wilayas: {showDetails.wilayas.join(', ')}</p>
-                    )}
-                    {showDetails.debouches && (
-                      <p className="flex items-start gap-2"><Briefcase size={16} /> Débouchés: {showDetails.debouches}</p>
-                    )}
-                  </div>
-                </div>
-              </div>
-              
-              <div className="mt-6">
-                <h5 className="font-bold text-gray-800 mb-2 flex items-center gap-2"><Target size={16} /> Objectifs</h5>
-                <ul className="list-disc list-inside space-y-1 mb-4">
-                  {showDetails.objectifs?.map((obj, i) => (
-                    <li key={i} className="text-gray-600 text-sm">{obj}</li>
-                  ))}
-                </ul>
-                
-                <h5 className="font-bold text-gray-800 mb-2 flex items-center gap-2"><Award size={16} /> Prérequis</h5>
-                <ul className="list-disc list-inside space-y-1 mb-4">
-                  {showDetails.prerequis?.split('\n').map((pre, i) => (
-                    <li key={i} className="text-gray-600 text-sm">{pre}</li>
-                  ))}
-                </ul>
-                
-                <h5 className="font-bold text-gray-800 mb-2 flex items-center gap-2"><BookOpen size={16} /> Contenu du cours</h5>
-                <ul className="list-disc list-inside space-y-1 mb-4">
-                  {showDetails.contenu?.map((cont, i) => (
-                    <li key={i} className="text-gray-600 text-sm">{cont}</li>
-                  ))}
-                </ul>
-                
-                <div className="flex flex-wrap gap-2">
-                  {showDetails.tags?.map(tag => (
-                    <span key={tag} className="px-3 py-1 bg-gray-100 text-gray-600 rounded-full text-xs">#{tag}</span>
-                  ))}
-                </div>
-              </div>
+
+            <div className="p-5 border-t border-gray-200 bg-gray-50 rounded-b-2xl flex justify-end">
+              <button
+                onClick={() => setShowDetails(null)}
+                className="px-5 py-2 rounded-xl text-sm font-medium text-gray-900 transition-colors hover:opacity-80"
+                style={{ backgroundColor: primaryColor }}
+              >
+                Fermer
+              </button>
             </div>
           </div>
         </div>

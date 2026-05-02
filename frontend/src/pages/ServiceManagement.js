@@ -1,4 +1,4 @@
-// ServiceManagement.js - Version sans icône dans le formulaire
+// ServiceManagement.js - Version sans services statiques
 import React, { useState, useEffect } from "react";
 import {
   Plus,
@@ -24,46 +24,7 @@ import axios from "axios";
 
 const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
 
-// SERVICES PAR DÉFAUT
-const DEFAULT_SERVICES = [
-  {
-    id: 1,
-    nom: "RH & Moyens Généraux",
-    description: "Gestion des ressources humaines et moyens généraux",
-    icon: "UserCheck",
-  },
-  {
-    id: 2,
-    nom: "Exploitation des Services Postaux",
-    description: "Gestion de l'exploitation des services postaux",
-    icon: "Mail",
-  },
-  {
-    id: 3,
-    nom: "Services Monétiques & Financiers",
-    description: "Gestion des services monétiques et financiers",
-    icon: "CreditCard",
-  },
-  {
-    id: 4,
-    nom: "Informatique",
-    description: "Gestion des systèmes informatiques",
-    icon: "Laptop",
-  },
-  {
-    id: 5,
-    nom: "Budget & Comptabilité",
-    description: "Gestion du budget et de la comptabilité",
-    icon: "FileText",
-  },
-  {
-    id: 6,
-    nom: "Inspection",
-    description: "Contrôle et inspection des services",
-    icon: "Shield",
-  },
-];
-
+// Map des icônes (pour l'affichage)
 const getIconComponent = (iconName) => {
   switch (iconName) {
     case "UserCheck":
@@ -112,15 +73,19 @@ const ServiceManagement = () => {
         headers: { Authorization: `Bearer ${token}` },
       });
 
-      if (response.data.success && response.data.data.length > 0) {
+      if (response.data.success && response.data.data) {
         setServices(response.data.data);
       } else {
-        setServices(DEFAULT_SERVICES);
+        setServices([]); // Pas de services par défaut, juste un tableau vide
+        if (response.data.data?.length === 0) {
+          setError("Aucun service trouvé. Veuillez en créer un.");
+          setTimeout(() => setError(null), 3000);
+        }
       }
     } catch (error) {
       console.error("Erreur chargement services:", error);
-      setServices(DEFAULT_SERVICES);
-      setError("Mode hors ligne - Services par défaut chargés");
+      setServices([]); // Tableau vide au lieu des services par défaut
+      setError("Impossible de charger les services depuis la base de données");
       setTimeout(() => setError(null), 3000);
     } finally {
       setLoading(false);
@@ -190,7 +155,7 @@ const ServiceManagement = () => {
       const token = localStorage.getItem("token");
       const serviceData = {
         ...formData,
-        icon: "Building2", // Icône par défaut
+        icon: "Building2",
       };
 
       if (editingService) {
@@ -375,7 +340,8 @@ const ServiceManagement = () => {
               <div className="text-center py-10">
                 <Database className="mx-auto text-gray-200" size={40} />
                 <p className="text-gray-400 text-xs mt-2">
-                  Aucun service trouvé
+                  Aucun service trouvé. Cliquez sur "Nouveau service" pour en
+                  créer un.
                 </p>
               </div>
             )}

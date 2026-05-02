@@ -1,10 +1,9 @@
-// src/components/Layout/SidebarCentre.js
+// src/components/Layout/SidebarCentre.js - Version avec menu simplifié
 import React, { useState, useEffect } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import axios from "axios";
 import {
   User,
-  BookOpen,
   Settings,
   LogOut,
   LayoutGrid,
@@ -14,12 +13,11 @@ import {
   Zap,
   TrendingUp,
   Users,
-  Calendar,
-  FileText,
   Building2,
-  GraduationCap,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  ClipboardList,
+  Upload,
 } from "lucide-react";
 
 const SidebarCentre = ({ isOpen = true, onToggle }) => {
@@ -30,7 +28,7 @@ const SidebarCentre = ({ isOpen = true, onToggle }) => {
     matricule: "",
     email: "",
     role: "centre",
-    avatar: null
+    avatar: null,
   });
   const [imageError, setImageError] = useState(false);
   const navigate = useNavigate();
@@ -40,34 +38,38 @@ const SidebarCentre = ({ isOpen = true, onToggle }) => {
 
   const getFullAvatarUrl = (avatar) => {
     if (!avatar) return null;
-    if (avatar.startsWith('http')) return avatar;
-    if (avatar.startsWith('/uploads/')) return `${BASE_URL}${avatar}`;
+    if (avatar.startsWith("http")) return avatar;
+    if (avatar.startsWith("/uploads/")) return `${BASE_URL}${avatar}`;
     return `${BASE_URL}/uploads/avatars/${avatar}`;
   };
 
   useEffect(() => {
     const loadUserInfo = async () => {
       try {
-        const token = localStorage.getItem('token');
+        const token = localStorage.getItem("token");
         if (token) {
           const response = await axios.get(`${API_URL}/users/profile`, {
-            headers: { Authorization: `Bearer ${token}` }
+            headers: { Authorization: `Bearer ${token}` },
           });
           if (response.data.success) {
             const user = response.data.data;
             setUserInfo({
-              nomEtablissement: user.nomEtablissement || "",
+              nomEtablissement: user.nomEtablissement || user.nom || "Centre",
               matricule: user.matricule || "",
               email: user.email || "",
               role: "centre",
-              avatar: getFullAvatarUrl(user.avatar)
+              avatar: getFullAvatarUrl(user.avatar),
             });
           }
         } else {
           const savedUser = localStorage.getItem("currentUser");
           if (savedUser) {
             const user = JSON.parse(savedUser);
-            setUserInfo(prev => ({ ...prev, ...user, avatar: getFullAvatarUrl(user.avatar) }));
+            setUserInfo((prev) => ({
+              ...prev,
+              ...user,
+              avatar: getFullAvatarUrl(user.avatar),
+            }));
           }
         }
       } catch (error) {
@@ -93,15 +95,21 @@ const SidebarCentre = ({ isOpen = true, onToggle }) => {
   const displayName = userInfo.nomEtablissement || "Centre";
   const userInitial = displayName.charAt(0).toUpperCase();
 
-  // 📋 MENU CENTRE
+  // 📋 MENU CENTRE SIMPLIFIÉ
   const centreMenu = [
     { path: "/centre-dashboard", name: "Tableau de bord", icon: LayoutGrid },
-    { path: "/centre/formations", name: "Mes formations", icon: BookOpen },
-    { path: "/centre/apprenants", name: "Mes apprenants", icon: Users },
-    { path: "/centre/formateurs", name: "Mes formateurs", icon: GraduationCap },
-    { path: "/centre/inscriptions", name: "Inscriptions", icon: FileText },
-    { path: "/centre/planning", name: "Planning", icon: Calendar },
-    { path: "/centre/statistiques", name: "Statistiques", icon: TrendingUp },
+    {
+      path: "/centre/apprenants",
+      name: "Gestion des apprenants",
+      icon: Upload,
+      description: "Importer & gérer",
+    },
+    {
+      path: "/centre/suivi",
+      name: "Suivi des apprenants",
+      icon: ClipboardList,
+      description: "Évaluations & Remarques",
+    },
     { path: "/profile", name: "Mon Profil", icon: User },
     { path: "/settings", name: "Paramètres", icon: Settings },
   ];
@@ -116,10 +124,13 @@ const SidebarCentre = ({ isOpen = true, onToggle }) => {
         {sidebarOpen ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}
       </button>
 
-      <aside className={`bg-gradient-to-b from-purple-50 to-white shadow-xl flex flex-col border-r border-purple-200 transition-all duration-300 relative ${sidebarOpen ? "w-64" : "w-20"}`}>
-        
+      <aside
+        className={`bg-gradient-to-b from-purple-50 to-white shadow-xl flex flex-col border-r border-purple-200 transition-all duration-300 relative ${sidebarOpen ? "w-64" : "w-20"}`}
+      >
         {/* Logo Centre */}
-        <div className={`p-6 pb-4 border-b border-purple-200 ${!sidebarOpen ? "flex justify-center" : ""}`}>
+        <div
+          className={`p-6 pb-4 border-b border-purple-200 ${!sidebarOpen ? "flex justify-center" : ""}`}
+        >
           <div className="flex items-center gap-3">
             {sidebarOpen ? (
               <>
@@ -127,8 +138,12 @@ const SidebarCentre = ({ isOpen = true, onToggle }) => {
                   <Building2 size={20} className="text-white" />
                 </div>
                 <div className="flex flex-col">
-                  <span className="font-black text-sm text-purple-900">ESPACE</span>
-                  <span className="text-[9px] uppercase font-bold text-purple-600">Centre</span>
+                  <span className="font-black text-sm text-purple-900">
+                    ESPACE
+                  </span>
+                  <span className="text-[9px] uppercase font-bold text-purple-600">
+                    Centre
+                  </span>
                 </div>
               </>
             ) : (
@@ -162,11 +177,21 @@ const SidebarCentre = ({ isOpen = true, onToggle }) => {
               {sidebarOpen && (
                 <>
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold text-sm text-gray-800 truncate">{displayName}</h3>
-                    <p className="text-[10px] text-gray-500 truncate">{userInfo.matricule}</p>
+                    <h3 className="font-semibold text-sm text-gray-800 truncate">
+                      {displayName}
+                    </h3>
+                    <p className="text-[10px] text-gray-500 truncate">
+                      {userInfo.matricule}
+                    </p>
                   </div>
-                  <button onClick={() => setShowProfile(!showProfile)} className="p-1 hover:bg-gray-100 rounded-lg">
-                    <ChevronDown size={14} className={`transition-transform ${showProfile ? "rotate-180" : ""}`} />
+                  <button
+                    onClick={() => setShowProfile(!showProfile)}
+                    className="p-1 hover:bg-gray-100 rounded-lg"
+                  >
+                    <ChevronDown
+                      size={14}
+                      className={`transition-transform ${showProfile ? "rotate-180" : ""}`}
+                    />
                   </button>
                 </>
               )}
@@ -176,13 +201,20 @@ const SidebarCentre = ({ isOpen = true, onToggle }) => {
               <div className="mt-3 space-y-2 pt-3 border-t border-purple-100">
                 <div className="flex items-center gap-2 text-[11px]">
                   <Mail size={12} className="text-purple-600" />
-                  <span className="truncate text-gray-600">{userInfo.email}</span>
+                  <span className="truncate text-gray-600">
+                    {userInfo.email}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2 text-[11px]">
                   <ShieldCheck size={12} className="text-purple-600" />
-                  <span className="capitalize text-gray-600">Centre de Formation</span>
+                  <span className="capitalize text-gray-600">
+                    Centre de Formation
+                  </span>
                 </div>
-                <button onClick={() => navigate("/profile")} className="mt-2 w-full text-center text-xs font-semibold text-purple-600 hover:underline">
+                <button
+                  onClick={() => navigate("/profile")}
+                  className="mt-2 w-full text-center text-xs font-semibold text-purple-600 hover:underline"
+                >
                   Voir mon profil →
                 </button>
               </div>
@@ -201,13 +233,24 @@ const SidebarCentre = ({ isOpen = true, onToggle }) => {
                 className={({ isActive }) => `
                   group flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200
                   ${!sidebarOpen ? "justify-center" : ""}
-                  ${isActive 
-                    ? "bg-purple-600 text-white shadow-md" 
-                    : "text-gray-700 hover:bg-purple-50 hover:text-purple-600"}
+                  ${
+                    isActive
+                      ? "bg-purple-600 text-white shadow-md"
+                      : "text-gray-700 hover:bg-purple-50 hover:text-purple-600"
+                  }
                 `}
               >
                 <Icon size={18} />
-                {sidebarOpen && <span className="flex-1">{item.name}</span>}
+                {sidebarOpen && (
+                  <div className="flex-1">
+                    <span className="block">{item.name}</span>
+                    {item.description && (
+                      <span className="text-[10px] text-gray-400 group-hover:text-purple-400">
+                        {item.description}
+                      </span>
+                    )}
+                  </div>
+                )}
               </NavLink>
             );
           })}
@@ -229,7 +272,9 @@ const SidebarCentre = ({ isOpen = true, onToggle }) => {
                 <Zap size={10} />
                 <span>Centre</span>
               </div>
-              <p className="text-[9px] text-gray-500 mt-3">© 2026 Algérie Poste</p>
+              <p className="text-[9px] text-gray-500 mt-3">
+                © 2026 Algérie Poste
+              </p>
             </div>
           )}
         </div>
