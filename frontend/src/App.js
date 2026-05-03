@@ -27,6 +27,7 @@ import GestionContenuFormation from "./pages/GestionContenuFormation";
 import ApprenantFormationContenu from "./pages/ApprenantFormationContenu";
 import FormateurEvaluations from "./pages/FormateurEvaluations";
 import ValidateAccount from "./pages/ValidateAccount";
+import AdminDemandes from "./pages/AdminDemandes";
 // IMPORT des pages d'exercices
 import ExerciceInteractiveInterface from "./pages/ApprenantExerciceInterface";
 import ApprenantExerciceInterface from "./pages/ApprenantExerciceInterface";
@@ -162,6 +163,16 @@ function App() {
               <AdminRoute>
                 <Layout>
                   <Statistiques />
+                </Layout>
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/demandes"
+            element={
+              <AdminRoute>
+                <Layout>
+                  <AdminDemandes />
                 </Layout>
               </AdminRoute>
             }
@@ -331,9 +342,7 @@ function App() {
             path="/centre-dashboard"
             element={
               <CentreRoute>
-                <Layout>
-                  <CentreDashboard />
-                </Layout>
+                <CentreDashboard />
               </CentreRoute>
             }
           />
@@ -341,9 +350,7 @@ function App() {
             path="/centre/apprenants"
             element={
               <CentreRoute>
-                <Layout>
-                  <GestionApprenants />
-                </Layout>
+                <GestionApprenants />
               </CentreRoute>
             }
           />

@@ -220,11 +220,28 @@ userSchema.pre("save", async function (next) {
     else if (this.role === "centre") prefix = "CTR";
 
     const year = new Date().getFullYear();
-    const count = await mongoose
+
+    // Trouver le PLUS GRAND numéro existant pour ce préfixe et cette année
+    const users = await mongoose
       .model("User")
-      .countDocuments({ matricule: { $regex: `^${prefix}${year}` } });
-    this.matricule = `${prefix}${year}${String(count + 1).padStart(4, "0")}`;
-    console.log(`📝 Matricule généré pour ${this.role}: ${this.matricule}`);
+      .find({ matricule: { $regex: `^${prefix}${year}` } })
+      .sort({ matricule: -1 });
+
+    let maxNumber = 0;
+    for (const user of users) {
+      if (user.matricule) {
+        const num = parseInt(user.matricule.slice(-4));
+        if (num > maxNumber) maxNumber = num;
+      }
+    }
+
+    // Le prochain numéro est maxNumber + 1
+    const nextNumber = maxNumber + 1;
+    this.matricule = `${prefix}${year}${String(nextNumber).padStart(4, "0")}`;
+
+    console.log(
+      `📝 Matricule généré pour ${this.role}: ${this.matricule} (max existant: ${maxNumber})`,
+    );
   }
   next();
 });
@@ -1041,15 +1058,29 @@ app.get(
       // Pour chaque demande, récupérer les détails des apprenants
       const demandesWithDetails = await Promise.all(
         demandes.map(async (demande) => {
-          const apprenants = await ApprenantCentre.find({
-            _id: { $in: demande.apprenantsIds },
-          });
+          let apprenants = [];
+
+          // Si la demande a des apprenantsIds (ancienne méthode)
+          if (demande.apprenantsIds && demande.apprenantsIds.length > 0) {
+            apprenants = await ApprenantCentre.find({
+              _id: { $in: demande.apprenantsIds },
+            });
+          }
+          // Si la demande a des apprenantsData (nouvelle méthode via fichier)
+          else if (
+            demande.apprenantsData &&
+            demande.apprenantsData.length > 0
+          ) {
+            apprenants = demande.apprenantsData;
+          }
+
           return {
             _id: demande._id,
             centreId: demande.centreId,
             centreNom: demande.centreNom,
             apprenantsCount: demande.apprenantsCount,
             apprenantsIds: demande.apprenantsIds,
+            apprenantsData: demande.apprenantsData, // Inclure les données brutes
             apprenants: apprenants.map((a) => ({
               _id: a._id,
               matricule: a.matricule,
@@ -1062,6 +1093,7 @@ app.get(
             createdAt: demande.createdAt,
             traitePar: demande.traitePar,
             traiteLe: demande.traiteLe,
+            fichierNom: demande.fichierNom,
           };
         }),
       );
@@ -1130,6 +1162,59 @@ app.post(
             valideAdmin: true,
             valideAdminAt: new Date(),
           },
+        },
+      );
+      // POST - Valider une demande d'envoi (remplacez l'existant)
+      app.post(
+        "/api/admin/valider-demande/:demandeId",
+        authMiddleware,
+        adminMiddleware,
+        async (req, res) => {
+          try {
+            const DemandeEnvoi = mongoose.model("DemandeEnvoi");
+            const ApprenantCentre = mongoose.model("ApprenantCentre");
+
+            const demande = await DemandeEnvoi.findById(req.params.demandeId);
+            if (!demande) {
+              return res
+                .status(404)
+                .json({ success: false, message: "Demande non trouvée" });
+            }
+
+            console.log("📋 Demande trouvée:", {
+              id: demande._id,
+              apprenantsIds: demande.apprenantsIds,
+              count: demande.apprenantsCount,
+            });
+
+            // Mettre à jour la demande
+            demande.statut = "traite";
+            demande.traitePar = req.userId;
+            demande.traiteLe = new Date();
+            await demande.save();
+
+            // Mettre à jour le statut des apprenants
+            const updateResult = await ApprenantCentre.updateMany(
+              { _id: { $in: demande.apprenantsIds } },
+              {
+                $set: {
+                  statut: "valide",
+                  valideAdmin: true,
+                  valideAdminAt: new Date(),
+                },
+              },
+            );
+
+            console.log("📝 Résultat mise à jour:", {
+              matchedCount: updateResult.matchedCount,
+              modifiedCount: updateResult.modifiedCount,
+            });
+
+            res.json({ success: true, message: "Demande validée avec succès" });
+          } catch (error) {
+            console.error("Erreur validation:", error);
+            res.status(500).json({ success: false, message: error.message });
+          }
         },
       );
 

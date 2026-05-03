@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Search,
   Filter,
+  X,
 } from "lucide-react";
 import axios from "axios";
 import * as XLSX from "xlsx";
@@ -53,41 +54,70 @@ const AdminDemandes = () => {
     setSelectedDemande(demande);
     setShowModal(true);
 
+    // Si la demande a déjà des apprenantsData (envoyés par fichier)
+    if (demande.apprenantsData && demande.apprenantsData.length > 0) {
+      setApprenantsDetails(demande.apprenantsData);
+      return;
+    }
+
+    // Si la demande a des apprenants (via IDs)
+    if (demande.apprenants && demande.apprenants.length > 0) {
+      setApprenantsDetails(demande.apprenants);
+      return;
+    }
+
+    // Sinon, récupérer depuis les IDs
     try {
       const token = localStorage.getItem("token");
       const apprenantsData = await Promise.all(
-        demande.apprenantsIds.map(async (id) => {
-          const response = await axios.get(
-            `${API_URL}/admin/apprenant-details/${id}`,
-            {
-              headers: { Authorization: `Bearer ${token}` },
-            },
-          );
-          return response.data.data;
+        (demande.apprenantsIds || []).map(async (id) => {
+          try {
+            const response = await axios.get(
+              `${API_URL}/admin/apprenant-details/${id}`,
+              {
+                headers: { Authorization: `Bearer ${token}` },
+              },
+            );
+            return response.data.data;
+          } catch (err) {
+            console.error(`Erreur chargement apprenant ${id}:`, err);
+            return null;
+          }
         }),
       );
-      setApprenantsDetails(apprenantsData);
+      setApprenantsDetails(apprenantsData.filter((a) => a !== null));
     } catch (error) {
       console.error("Erreur chargement détails:", error);
-      setApprenantsDetails(demande.apprenantsData || []);
+      setApprenantsDetails([]);
     }
   };
 
   const handleDownloadExcel = (demande) => {
-    // Créer un tableau avec les données des apprenants
-    const data = (demande.apprenantsData || demande.apprenants || []).map(
-      (apprenant) => ({
-        Matricule: apprenant.matricule,
-        Nom: apprenant.nom,
-        Prénom: apprenant.prenom,
-        Email: apprenant.email,
-        Téléphone: apprenant.telephone || "",
-        "Date d'envoi": new Date(demande.createdAt).toLocaleDateString(),
-        Statut: demande.statut === "traite" ? "Validé" : "En attente",
-      }),
-    );
+    // Récupérer les données des apprenants
+    let apprenantsList = [];
 
-    if (data.length === 0) {
+    if (
+      selectedDemande &&
+      (selectedDemande.apprenantsData || selectedDemande.apprenants)
+    ) {
+      apprenantsList =
+        selectedDemande.apprenantsData || selectedDemande.apprenants || [];
+    } else if (demande.apprenantsData && demande.apprenantsData.length > 0) {
+      apprenantsList = demande.apprenantsData;
+    } else if (demande.apprenants && demande.apprenants.length > 0) {
+      apprenantsList = demande.apprenants;
+    }
+
+    // Format des colonnes exactement comme envoyé par le centre
+    const data = apprenantsList.map((apprenant) => ({
+      Nom: apprenant.nom || apprenant.Nom || "-",
+      Prénom: apprenant.prenom || apprenant.Prénom || "-",
+      Email: apprenant.email || apprenant.Email || "-",
+      Rôle: "Apprenant",
+      Téléphone: apprenant.telephone || apprenant.Téléphone || "-",
+    }));
+
+    if (data.length === 0 || (data.length === 1 && data[0].Nom === "-")) {
       alert("Aucune donnée à exporter");
       return;
     }
@@ -98,13 +128,11 @@ const AdminDemandes = () => {
 
     // Ajuster la largeur des colonnes
     const colWidths = [
-      { wch: 15 }, // Matricule
       { wch: 20 }, // Nom
       { wch: 20 }, // Prénom
       { wch: 30 }, // Email
+      { wch: 15 }, // Rôle
       { wch: 15 }, // Téléphone
-      { wch: 15 }, // Date d'envoi
-      { wch: 12 }, // Statut
     ];
     worksheet["!cols"] = colWidths;
 
@@ -165,22 +193,38 @@ const AdminDemandes = () => {
   );
 
   return (
-    <div className="min-h-screen bg-gray-50 p-8">
-      <div className="max-w-6xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
-            <Inbox size={28} className="text-purple-600" />
-            Demandes des centres de formation
-          </h1>
-          <p className="text-gray-500 mt-1">
-            Consultez et téléchargez les listes d'apprenants envoyées par les
-            centres
-          </p>
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-100">
+      <div className="relative z-10 p-6 lg:p-8 space-y-8">
+        {/* Animated Background */}
+        <div className="fixed inset-0 overflow-hidden pointer-events-none">
+          <div className="absolute -top-40 -right-40 w-80 h-80 bg-emerald-300 rounded-full mix-blend-multiply filter blur-3xl opacity-20 animate-pulse"></div>
+          <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-blue-300 rounded-full mix-blend-multiply filter blur-3xl opacity-20 animate-pulse delay-1000"></div>
         </div>
 
-        {/* Search */}
-        <div className="mb-6">
+        {/* Titre simple */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="text-2xl lg:text-3xl font-bold text-gray-800 flex items-center gap-2">
+              <Inbox size={28} className="text-[#FFC107]" />
+              Demandes des centres de formation
+            </h1>
+            <p className="text-gray-500 mt-1">
+              Consultez et téléchargez les listes d'apprenants envoyées par les
+              centres
+            </p>
+          </div>
+
+          <button
+            onClick={fetchDemandes}
+            className="flex items-center gap-2 px-4 py-2 bg-white rounded-xl hover:bg-gray-50 transition-all border border-gray-200 text-gray-700 shadow-sm"
+          >
+            <RefreshCw size={16} />
+            Actualiser
+          </button>
+        </div>
+
+        {/* Search Bar */}
+        <div className="bg-white rounded-2xl shadow-lg p-6">
           <div className="relative max-w-md">
             <Search
               className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
@@ -191,24 +235,25 @@ const AdminDemandes = () => {
               placeholder="Rechercher par centre ou statut..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+              className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-[#FFC107] focus:border-transparent transition-all"
             />
           </div>
         </div>
 
         {/* Liste des demandes */}
         {loading ? (
-          <div className="text-center py-12">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-purple-600 mx-auto"></div>
+          <div className="bg-white rounded-2xl shadow-lg p-12 text-center">
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#FFC107] mx-auto"></div>
+            <p className="text-gray-500 mt-4">Chargement des demandes...</p>
           </div>
         ) : error ? (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700 text-center">
+          <div className="bg-red-50 border border-red-200 rounded-2xl p-4 text-red-700 text-center">
             {error}
           </div>
         ) : filteredDemandes.length === 0 ? (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12 text-center">
-            <Inbox size={48} className="mx-auto text-gray-300 mb-3" />
-            <h3 className="text-lg font-semibold text-gray-800 mb-2">
+          <div className="bg-white rounded-2xl shadow-lg p-12 text-center">
+            <Inbox size={64} className="mx-auto text-gray-300 mb-4" />
+            <h3 className="text-xl font-semibold text-gray-800 mb-2">
               Aucune demande
             </h3>
             <p className="text-gray-500">
@@ -220,27 +265,34 @@ const AdminDemandes = () => {
             {filteredDemandes.map((demande) => (
               <div
                 key={demande._id}
-                className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden hover:shadow-md transition-shadow"
+                className="bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden hover:shadow-xl transition-all duration-300"
               >
-                <div className="p-5">
+                <div className="p-6">
                   <div className="flex justify-between items-start mb-4">
                     <div>
                       <div className="flex items-center gap-3 mb-2">
-                        <div className="w-10 h-10 bg-purple-100 rounded-full flex items-center justify-center">
-                          <Users size={18} className="text-purple-600" />
+                        <div className="w-12 h-12 bg-[#FFFBEB] rounded-xl flex items-center justify-center border border-[#FFE082]">
+                          <Users size={20} className="text-[#FFC107]" />
                         </div>
                         <div>
-                          <h3 className="font-semibold text-gray-800">
+                          <h3 className="font-bold text-lg text-gray-800">
                             {demande.centreNom || "Centre de formation"}
                           </h3>
                           <div className="flex items-center gap-3 mt-1">
                             <span className="text-xs text-gray-500 flex items-center gap-1">
-                              <Calendar size={10} />
+                              <Calendar size={12} />
                               {new Date(demande.createdAt).toLocaleDateString()}
                             </span>
-                            <span className="text-xs text-gray-500">
-                              📚 {demande.apprenantsCount} apprenants
+                            <span className="text-xs text-gray-500 flex items-center gap-1">
+                              <Users size={12} />
+                              {demande.apprenantsCount} apprenants
                             </span>
+                            {demande.fichierNom && (
+                              <span className="text-xs text-purple-500 flex items-center gap-1">
+                                <FileSpreadsheet size={10} />
+                                {demande.fichierNom}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -250,17 +302,17 @@ const AdminDemandes = () => {
                     </div>
                   </div>
 
-                  <div className="flex gap-3 pt-3 border-t border-gray-100">
+                  <div className="flex gap-3 pt-4 border-t border-gray-100">
                     <button
                       onClick={() => handleViewDetails(demande)}
-                      className="flex-1 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm font-medium flex items-center justify-center gap-2 hover:bg-gray-200 transition-colors"
+                      className="flex-1 py-2.5 bg-gray-100 text-gray-700 rounded-xl text-sm font-medium flex items-center justify-center gap-2 hover:bg-gray-200 transition-colors"
                     >
                       <Eye size={16} />
                       Voir les apprenants
                     </button>
                     <button
                       onClick={() => handleDownloadExcel(demande)}
-                      className="flex-1 py-2 bg-green-600 text-white rounded-lg text-sm font-medium flex items-center justify-center gap-2 hover:bg-green-700 transition-colors"
+                      className="flex-1 py-2.5 bg-green-600 text-white rounded-xl text-sm font-medium flex items-center justify-center gap-2 hover:bg-green-700 transition-colors"
                     >
                       <Download size={16} />
                       Télécharger Excel
@@ -268,7 +320,7 @@ const AdminDemandes = () => {
                     {demande.statut === "en_attente" && (
                       <button
                         onClick={() => handleValidateDemande(demande._id)}
-                        className="flex-1 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium flex items-center justify-center gap-2 hover:bg-purple-700 transition-colors"
+                        className="flex-1 py-2.5 bg-[#FFC107] text-gray-900 rounded-xl text-sm font-medium flex items-center justify-center gap-2 hover:bg-[#FFE082] transition-colors"
                       >
                         <CheckCircle size={16} />
                         Valider
@@ -285,28 +337,36 @@ const AdminDemandes = () => {
       {/* Modal détails apprenants */}
       {showModal && selectedDemande && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white w-full max-w-4xl rounded-2xl shadow-xl max-h-[80vh] flex flex-col">
-            <div className="p-5 border-b border-gray-200 flex justify-between items-center">
+          <div className="bg-white w-full max-w-5xl rounded-2xl shadow-xl max-h-[85vh] flex flex-col">
+            <div
+              className="p-5 border-b border-gray-200 flex justify-between items-center rounded-t-2xl"
+              style={{ backgroundColor: "#FFFBEB" }}
+            >
               <h3 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
-                <Users size={20} className="text-purple-600" />
+                <Users size={20} className="text-[#FFC107]" />
                 Apprenants - {selectedDemande.centreNom}
+                {selectedDemande.fichierNom && (
+                  <span className="text-xs text-purple-500 ml-2">
+                    ({selectedDemande.fichierNom})
+                  </span>
+                )}
               </h3>
               <button
                 onClick={() => setShowModal(false)}
-                className="p-1 hover:bg-gray-100 rounded-lg"
+                className="p-2 hover:bg-[#FFE082]/30 rounded-xl transition-colors"
               >
                 <X size={20} className="text-gray-500" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5">
+            <div className="flex-1 overflow-y-auto p-6">
               <div className="mb-4 flex justify-between items-center">
                 <p className="text-sm text-gray-500">
                   Total: {apprenantsDetails.length} apprenant(s)
                 </p>
                 <button
                   onClick={() => handleDownloadExcel(selectedDemande)}
-                  className="px-3 py-1.5 bg-green-600 text-white rounded-lg text-sm flex items-center gap-2 hover:bg-green-700"
+                  className="px-4 py-2 bg-[#FFC107] text-gray-900 rounded-xl text-sm flex items-center gap-2 hover:bg-[#FFE082] transition-colors font-medium"
                 >
                   <Download size={14} />
                   Télécharger Excel
@@ -315,11 +375,8 @@ const AdminDemandes = () => {
 
               <div className="overflow-x-auto">
                 <table className="w-full">
-                  <thead className="bg-gray-50">
+                  <thead className="bg-gray-50 rounded-xl">
                     <tr>
-                      <th className="text-left text-xs font-medium text-gray-500 uppercase px-4 py-3">
-                        Matricule
-                      </th>
                       <th className="text-left text-xs font-medium text-gray-500 uppercase px-4 py-3">
                         Nom
                       </th>
@@ -330,33 +387,50 @@ const AdminDemandes = () => {
                         Email
                       </th>
                       <th className="text-left text-xs font-medium text-gray-500 uppercase px-4 py-3">
+                        Rôle
+                      </th>
+                      <th className="text-left text-xs font-medium text-gray-500 uppercase px-4 py-3">
                         Téléphone
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {apprenantsDetails.map((apprenant, idx) => (
-                      <tr
-                        key={idx}
-                        className="border-t border-gray-100 hover:bg-gray-50"
-                      >
-                        <td className="px-4 py-3 text-sm font-mono text-gray-600">
-                          {apprenant.matricule}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-gray-800">
-                          {apprenant.nom}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-gray-800">
-                          {apprenant.prenom}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-gray-500">
-                          {apprenant.email}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-gray-500">
-                          {apprenant.telephone || "-"}
+                    {apprenantsDetails.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan="5"
+                          className="text-center py-8 text-gray-400"
+                        >
+                          Aucune donnée disponible
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      apprenantsDetails.map((apprenant, idx) => (
+                        <tr
+                          key={idx}
+                          className="border-t border-gray-100 hover:bg-gray-50 transition-colors"
+                        >
+                          <td className="px-4 py-3 text-sm text-gray-800">
+                            {apprenant.nom || apprenant.Nom || "-"}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-gray-800">
+                            {apprenant.prenom || apprenant.Prénom || "-"}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-gray-500">
+                            {apprenant.email || apprenant.Email || "-"}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-emerald-100 text-emerald-700">
+                              <Users size={12} />
+                              Apprenant
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-sm text-gray-500">
+                            {apprenant.telephone || apprenant.Téléphone || "-"}
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -365,7 +439,7 @@ const AdminDemandes = () => {
             <div className="p-5 border-t border-gray-200 bg-gray-50 rounded-b-2xl flex justify-end">
               <button
                 onClick={() => setShowModal(false)}
-                className="px-5 py-2 bg-purple-600 text-white rounded-xl hover:bg-purple-700 transition-colors"
+                className="px-6 py-2.5 bg-[#FFC107] text-gray-900 rounded-xl hover:bg-[#FFE082] transition-colors font-medium"
               >
                 Fermer
               </button>

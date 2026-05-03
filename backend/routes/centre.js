@@ -1,4 +1,3 @@
-// backend/routes/centre.js
 const express = require("express");
 const router = express.Router();
 const multer = require("multer");
@@ -37,7 +36,6 @@ router.post(
       let updatedCount = 0;
       let skippedCount = 0;
 
-      // Récupérer les infos du centre (depuis User, juste pour le nom)
       const User = mongoose.model("User");
       const centre = await User.findById(req.userId);
       const centreNom = centre.nomEtablissement || centre.nom || "Centre";
@@ -50,7 +48,6 @@ router.post(
           const telephone = row.Téléphone || row.telephone;
           const role = row.Rôle || row.role;
 
-          // Vérifier si c'est un apprenant
           if (role !== "Apprenant" && role !== "apprenant") {
             skippedCount++;
             continue;
@@ -60,11 +57,9 @@ router.post(
             continue;
           }
 
-          // Vérifier si l'apprenant existe déjà dans la table ApprenantCentre
           const existing = await ApprenantCentre.findOne({ email });
 
           if (existing) {
-            // Mettre à jour les informations
             existing.nom = nom || existing.nom;
             existing.prenom = prenom || existing.prenom;
             existing.telephone = telephone || existing.telephone;
@@ -73,7 +68,6 @@ router.post(
             updatedCount++;
             console.log(`🔄 Apprenant mis à jour: ${email}`);
           } else {
-            // Créer un nouvel apprenant dans la table ApprenantCentre
             const nouvelApprenant = new ApprenantCentre({
               nom: nom || "",
               prenom: prenom || "",
@@ -110,7 +104,7 @@ router.post(
   },
 );
 
-// GET - Liste des apprenants du centre (depuis ApprenantCentre)
+// GET - Liste des apprenants du centre
 router.get("/apprenants", authMiddleware, async (req, res) => {
   try {
     const apprenants = await ApprenantCentre.find({
@@ -118,7 +112,6 @@ router.get("/apprenants", authMiddleware, async (req, res) => {
     }).sort({ createdAt: -1 });
 
     console.log(`📋 ${apprenants.length} apprenants trouvés`);
-
     res.json({ success: true, data: apprenants });
   } catch (error) {
     console.error("❌ Erreur:", error);
@@ -126,13 +119,12 @@ router.get("/apprenants", authMiddleware, async (req, res) => {
   }
 });
 
-// POST - Envoyer des apprenants à l'admin
+// POST - Envoyer des apprenants à l'admin (sélection multiple)
 router.post("/envoyer-apprenants", authMiddleware, async (req, res) => {
   try {
     const { apprenantIds } = req.body;
 
-    // Mettre à jour le statut des apprenants dans ApprenantCentre
-    await ApprenantCentre.updateMany(
+    const updateResult = await ApprenantCentre.updateMany(
       { _id: { $in: apprenantIds }, centreId: req.userId },
       {
         $set: {
@@ -143,11 +135,13 @@ router.post("/envoyer-apprenants", authMiddleware, async (req, res) => {
       },
     );
 
-    // Récupérer les infos du centre
+    console.log(
+      `📝 ${updateResult.modifiedCount} apprenants mis à jour (statut: envoye)`,
+    );
+
     const User = mongoose.model("User");
     const centre = await User.findById(req.userId);
 
-    // Créer une demande d'envoi
     const demande = new DemandeEnvoi({
       centreId: req.userId,
       centreNom: centre.nomEtablissement || centre.nom,
@@ -166,6 +160,102 @@ router.post("/envoyer-apprenants", authMiddleware, async (req, res) => {
     });
   } catch (error) {
     console.error("❌ Erreur:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// POST - Envoyer un fichier complet à l'admin (CORRIGÉ)
+router.post("/envoyer-fichier-admin", authMiddleware, async (req, res) => {
+  try {
+    const { fichierNom, apprenants, centreNom } = req.body;
+
+    if (!apprenants || apprenants.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Aucun apprenant à envoyer",
+      });
+    }
+
+    const User = mongoose.model("User");
+    const centre = await User.findById(req.userId);
+    const centreNomValue =
+      centre.nomEtablissement || centre.nom || centreNom || "Centre";
+
+    const apprenantsIds = [];
+    let importedCount = 0;
+
+    // 1. Importer ou mettre à jour les apprenants et changer leur statut
+    for (const row of apprenants) {
+      try {
+        const email = row.email || row.Email;
+        const nom = row.nom || row.Nom;
+        const prenom = row.prenom || row.Prénom;
+        const telephone = row.telephone || row.Téléphone;
+
+        if (!email) continue;
+
+        let existing = await ApprenantCentre.findOne({ email });
+
+        if (existing) {
+          // Mettre à jour et changer le statut
+          existing.nom = nom || existing.nom;
+          existing.prenom = prenom || existing.prenom;
+          existing.telephone = telephone || existing.telephone;
+          existing.statut = "envoye";
+          existing.envoyeAdmin = true;
+          existing.envoyeAdminAt = new Date();
+          existing.updatedAt = new Date();
+          await existing.save();
+          apprenantsIds.push(existing._id);
+          importedCount++;
+          console.log(`🔄 Apprenant mis à jour et envoyé: ${email}`);
+        } else {
+          // Créer avec statut "envoye"
+          const nouvelApprenant = new ApprenantCentre({
+            nom: nom || "",
+            prenom: prenom || "",
+            email: email,
+            telephone: telephone || "",
+            centreId: req.userId,
+            centreNom: centreNomValue,
+            statut: "envoye",
+            envoyeAdmin: true,
+            envoyeAdminAt: new Date(),
+          });
+          await nouvelApprenant.save();
+          apprenantsIds.push(nouvelApprenant._id);
+          importedCount++;
+          console.log(`✅ Nouvel apprenant créé et envoyé: ${email}`);
+        }
+      } catch (error) {
+        console.error(`❌ Erreur traitement ligne:`, error.message);
+      }
+    }
+
+    // 2. Créer une demande d'envoi
+    const demande = new DemandeEnvoi({
+      centreId: req.userId,
+      centreNom: centreNomValue,
+      apprenantsIds: apprenantsIds,
+      apprenantsCount: importedCount,
+      statut: "en_attente",
+      fichierNom: fichierNom,
+      apprenantsData: apprenants,
+    });
+
+    await demande.save();
+
+    console.log(
+      `📤 Fichier "${fichierNom}" - ${importedCount} apprenants envoyés à l'admin (statut: envoye)`,
+    );
+
+    res.json({
+      success: true,
+      message: `${importedCount} apprenants du fichier "${fichierNom}" envoyés à l'administrateur`,
+      count: importedCount,
+    });
+  } catch (error) {
+    console.error("❌ Erreur envoi fichier:", error);
     res.status(500).json({ success: false, message: error.message });
   }
 });
@@ -196,6 +286,21 @@ router.delete("/apprenant/:id", authMiddleware, async (req, res) => {
 
     res.json({ success: true, message: "Apprenant supprimé" });
   } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// GET - Récupérer les demandes d'envoi du centre
+router.get("/demandes", authMiddleware, async (req, res) => {
+  try {
+    const demandes = await DemandeEnvoi.find({
+      centreId: req.userId,
+    }).sort({ createdAt: -1 });
+
+    console.log(`📋 ${demandes.length} demandes trouvées pour le centre`);
+    res.json({ success: true, data: demandes });
+  } catch (error) {
+    console.error("❌ Erreur récupération demandes:", error);
     res.status(500).json({ success: false, message: error.message });
   }
 });

@@ -13,6 +13,8 @@ const demandeEnvoiSchema = new mongoose.Schema(
       { type: mongoose.Schema.Types.ObjectId, ref: "ApprenantCentre" },
     ],
     apprenantsCount: { type: Number, default: 0 },
+    fichierNom: { type: String, default: "" }, // ← AJOUTER
+    apprenantsData: { type: Array, default: [] }, // ← AJOUTER
     statut: {
       type: String,
       enum: ["en_attente", "traite", "refuse"],
