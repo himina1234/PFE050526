@@ -12,6 +12,7 @@
     "axios": "^1.13.6",
     "date-fns": "^4.1.0",
     "file-saver": "^2.0.5",
+    "framer-motion": "^12.38.0",
     "livekit-client": "^2.18.0",
     "lucide-react": "^1.6.0",
     "react": "^19.2.4",

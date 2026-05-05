@@ -49,7 +49,7 @@ import {
   Shield as ShieldIcon,
   Inbox,
 } from "lucide-react";
-import LoadingSpinner from "../components/Common/LoadingSpinner";
+import LoadingSpinner from "../components/common/LoadingSpinner";
 import axios from "axios";
 
 const Dashboard = () => {

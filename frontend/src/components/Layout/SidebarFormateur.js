@@ -137,7 +137,7 @@ const SidebarFormateur = ({ isOpen = true }) => {
     },
     {
       path: "/mes-formations",
-      name: "Mes Formations",
+      name: "Mon Espace",
       icon: BookOpen,
     },
     {

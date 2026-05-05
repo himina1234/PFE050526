@@ -36,9 +36,14 @@ app.use(
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
 );
+// Importer les routes
+const contenuRoutes = require('./routes/contenuFormation');
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
-
+// Monter les routes - DOIT ÊTRE AVANT app.listen()
+app.use('/api/contenu', contenuRoutes);
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 // ============ SERVICE EMAIL ============
 class EmailService {
   constructor() {
@@ -382,7 +387,10 @@ const fixAdminEmail = async () => {
     console.error("❌ Erreur correction email admin:", error.message);
   }
 };
-
+// Dans server.js, après app.use(cors())
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+// ou
+app.use('/uploads/audio', express.static(path.join(__dirname, 'uploads/audio')));
 // ============ ROUTES DE TEST ============
 app.get("/", (req, res) => res.json({ status: "online" }));
 app.get("/api/test", (req, res) => res.json({ message: "API OK" }));
@@ -582,7 +590,10 @@ app.put(
     }
   },
 );
-
+// Servir les fichiers statiques
+app.use('/uploads/videos', express.static(path.join(__dirname, 'uploads/videos')));
+app.use('/uploads/thumbnails', express.static(path.join(__dirname, 'uploads/thumbnails')));
+app.use('/uploads/audio', express.static(path.join(__dirname, 'uploads/audio'))); // AJOUTER CETTE LIGNE
 // ============ ROUTES UTILISATEURS ============
 app.get("/api/users", authMiddleware, adminMiddleware, async (req, res) => {
   const users = await User.find({}).select("-password").sort({ createdAt: -1 });
@@ -1424,6 +1435,34 @@ app.use("/api/services", serviceRoutes);
 app.use("/api/bloc-notes", blocNoteRoutes);
 app.use("/api/centre", authMiddleware, centreRoutes);
 app.use("/api/formations", contenuFormationRoutes);
+app.post('/api/formations/:formationId/upload-video', upload.single('video'), async (req, res) => {
+  try {
+    const { formationId } = req.params;
+    const { titre, description } = req.body;
+    const videoFile = req.file;
+    
+    // Sauvegarder la vidéo dans un dossier ou cloud storage
+    const videoUrl = `/uploads/videos/${videoFile.filename}`;
+    
+    // Créer l'entrée dans la base de données
+    const videoData = {
+      titre,
+      description,
+      type: 'video',
+      platform: 'local',
+      url: videoUrl,
+      embedUrl: videoUrl,
+      formationId
+    };
+    
+    // Sauvegarder dans MongoDB
+    const savedVideo = await Ressource.create(videoData);
+    
+    res.json({ success: true, data: savedVideo });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
 
 // ============ DÉMARRAGE ============
 const PORT = process.env.PORT || 5000;

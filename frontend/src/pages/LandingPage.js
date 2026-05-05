@@ -81,7 +81,7 @@ const LandingPage = () => {
               
               <h1 className="text-5xl lg:text-7xl font-black text-slate-950 leading-[1.1]">
                 Façonnez l'avenir <br />
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-700 to-cyan-500">postal de l'Algérie</span>
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-700 to-cyan-500">l'Algérie poste Learning</span>
               </h1>
               
               <p className="text-lg text-slate-600 leading-relaxed max-w-xl">

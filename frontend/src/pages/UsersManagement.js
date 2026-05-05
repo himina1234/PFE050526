@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import ImportExcel from '../components/Users/ImportExcel';
-import LoadingSpinner from '../components/Common/LoadingSpinner';
+import LoadingSpinner from '../components/common/LoadingSpinner';
 import axios from 'axios';
 import * as XLSX from 'xlsx';
 

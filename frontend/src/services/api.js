@@ -8,7 +8,8 @@ const api = axios.create({
     'Content-Type': 'application/json',
   },
 });
-
+export const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
+export const getAuthToken = () => localStorage.getItem("token");
 // Intercepteur pour ajouter le token
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');

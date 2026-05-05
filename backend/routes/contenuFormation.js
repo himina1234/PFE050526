@@ -1,7 +1,61 @@
-// backend/routes/contenuFormation.js - Version complète et propre
+// backend/routes/contenuFormation.js - Version complète corrigée
 const express = require("express");
 const router = express.Router({ mergeParams: true });
 const mongoose = require("mongoose");
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
+
+// ============ CONFIGURATION MULTER POUR UPLOAD VIDÉO ============
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const uploadDir = path.join(__dirname, '../uploads/videos');
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+    cb(null, uploadDir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    const ext = path.extname(file.originalname);
+    cb(null, `video-${uniqueSuffix}${ext}`);
+  }
+});
+
+const fileFilter = (req, file, cb) => {
+  const allowedTypes = ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime'];
+  if (allowedTypes.includes(file.mimetype)) {
+    cb(null, true);
+  } else {
+    cb(new Error('Format non supporté'), false);
+  }
+};
+
+const upload = multer({ 
+  storage: storage,
+  limits: { fileSize: 100 * 1024 * 1024 },
+  fileFilter: fileFilter
+});
+
+// ============ CONFIGURATION MULTER POUR UPLOAD AUDIO ============
+const audioStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const uploadDir = path.join(__dirname, '../uploads/audio');
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+    cb(null, uploadDir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    cb(null, `audio-${uniqueSuffix}.webm`);
+  }
+});
+
+const audioUpload = multer({ 
+  storage: audioStorage,
+  limits: { fileSize: 10 * 1024 * 1024 } // 10MB max
+});
 
 // ============ SCHÉMAS ============
 
@@ -38,6 +92,10 @@ const activiteSchema = new mongoose.Schema({
   duree: { type: String, default: "" },
   ordre: { type: Number, default: 0 },
   exercices: [exerciceSchema],
+  audioUrl: { type: String, default: null }, // Message vocal pour l'activité
+  tempsTotal: { type: Number, default: 0 },
+  tentativeMax: { type: Number, default: 1 },
+  scoreMin: { type: Number, default: 0 },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
 });
@@ -52,6 +110,12 @@ const ressourceSchema = new mongoose.Schema({
   },
   url: { type: String, required: true },
   description: { type: String, default: "" },
+  platform: { type: String, default: null },
+  embedUrl: { type: String, default: null },
+  filePath: { type: String, default: null },
+  thumbnail: { type: String, default: null },
+  likes: [{ type: String }],
+  likesCount: { type: Number, default: 0 },
   createdAt: { type: Date, default: Date.now },
 });
 
@@ -94,14 +158,74 @@ const activiteSoumissionSchema = new mongoose.Schema({
   corrigeLe: { type: Date },
 });
 
+// ============ MODÈLES ============
 const Mission = mongoose.model("Mission", missionSchema);
 const Activite = mongoose.model("Activite", activiteSchema);
 const Ressource = mongoose.model("Ressource", ressourceSchema);
 const Soumission = mongoose.model("Soumission", soumissionSchema);
-const ActiviteSoumission = mongoose.model(
-  "ActiviteSoumission",
-  activiteSoumissionSchema,
-);
+const ActiviteSoumission = mongoose.model("ActiviteSoumission", activiteSoumissionSchema);
+
+// ============ ROUTES UPLOAD ============
+
+// Route upload vidéo
+router.post('/:formationId/upload-video', upload.single('video'), async (req, res) => {
+  try {
+    const { formationId } = req.params;
+    const { titre, description, thumbnail } = req.body;
+    
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "Aucune vidéo" });
+    }
+    
+    const videoUrl = `${req.protocol}://${req.get('host')}/uploads/videos/${req.file.filename}`;
+    
+    const videoData = {
+      formationId: formationId,
+      titre: titre || req.file.originalname,
+      description: description || "",
+      type: "video",
+      platform: "local",
+      url: videoUrl,
+      embedUrl: videoUrl,
+      filePath: `/uploads/videos/${req.file.filename}`,
+      thumbnail: thumbnail || "",
+      createdAt: new Date()
+    };
+    
+    const nouvelleRessource = new Ressource(videoData);
+    await nouvelleRessource.save();
+    
+    res.status(201).json({ success: true, data: nouvelleRessource });
+  } catch (error) {
+    console.error("Erreur upload:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Route upload audio
+router.post('/upload-audio', audioUpload.single('audio'), async (req, res) => {
+  try {
+    console.log("📤 Upload audio reçu");
+    
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "Aucun fichier audio" });
+    }
+    
+    const audioUrl = `${req.protocol}://${req.get('host')}/uploads/audio/${req.file.filename}`;
+    
+    console.log("✅ Audio uploadé:", audioUrl);
+    
+    res.json({ 
+      success: true, 
+      url: audioUrl, 
+      duration: req.body.duration || 0,
+      message: "Audio uploadé avec succès"
+    });
+  } catch (error) {
+    console.error("❌ Erreur upload audio:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
 
 // ============ ROUTES ACTIVITÉS ============
 
@@ -123,9 +247,7 @@ router.get("/:formationId/activites/:activiteId", async (req, res) => {
       formationId: req.params.formationId,
     });
     if (!activite)
-      return res
-        .status(404)
-        .json({ success: false, message: "Activité non trouvée" });
+      return res.status(404).json({ success: false, message: "Activité non trouvée" });
     res.json({ success: true, data: activite });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -154,9 +276,7 @@ router.put("/:formationId/activites/:activiteId", async (req, res) => {
       { new: true },
     );
     if (!activite)
-      return res
-        .status(404)
-        .json({ success: false, message: "Activité non trouvée" });
+      return res.status(404).json({ success: false, message: "Activité non trouvée" });
     res.json({ success: true, data: activite });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -170,9 +290,7 @@ router.delete("/:formationId/activites/:activiteId", async (req, res) => {
       formationId: req.params.formationId,
     });
     if (!activite)
-      return res
-        .status(404)
-        .json({ success: false, message: "Activité non trouvée" });
+      return res.status(404).json({ success: false, message: "Activité non trouvée" });
     res.json({ success: true, message: "Activité supprimée" });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -181,104 +299,87 @@ router.delete("/:formationId/activites/:activiteId", async (req, res) => {
 
 // ============ ROUTES EXERCICES ============
 
-router.post(
-  "/:formationId/activites/:activiteId/exercices",
-  async (req, res) => {
-    try {
-      const activite = await Activite.findOne({
-        _id: req.params.activiteId,
-        formationId: req.params.formationId,
-      });
-      if (!activite)
-        return res
-          .status(404)
-          .json({ success: false, message: "Activité non trouvée" });
+router.post("/:formationId/activites/:activiteId/exercices", async (req, res) => {
+  try {
+    const activite = await Activite.findOne({
+      _id: req.params.activiteId,
+      formationId: req.params.formationId,
+    });
+    if (!activite)
+      return res.status(404).json({ success: false, message: "Activité non trouvée" });
 
-      const nouvelExercice = {
-        titre: req.body.titre,
-        description: req.body.description || "",
-        enonce: req.body.enonce,
-        type: req.body.type || "pratique",
-        validationType: req.body.validationType || "manuel",
-        donnees: req.body.donnees || {},
-        solution: req.body.solution || {},
-        ordre: activite.exercices.length + 1,
-      };
+    const nouvelExercice = {
+      titre: req.body.titre,
+      description: req.body.description || "",
+      enonce: req.body.enonce,
+      type: req.body.type || "pratique",
+      validationType: req.body.validationType || "manuel",
+      donnees: req.body.donnees || {},
+      solution: req.body.solution || {},
+      ordre: activite.exercices.length + 1,
+    };
 
-      activite.exercices.push(nouvelExercice);
-      activite.updatedAt = new Date();
-      await activite.save();
+    activite.exercices.push(nouvelExercice);
+    activite.updatedAt = new Date();
+    await activite.save();
 
-      res.status(201).json({
-        success: true,
-        data: activite.exercices[activite.exercices.length - 1],
-      });
-    } catch (error) {
-      res.status(400).json({ success: false, message: error.message });
-    }
-  },
-);
+    res.status(201).json({
+      success: true,
+      data: activite.exercices[activite.exercices.length - 1],
+    });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
 
-router.put(
-  "/:formationId/activites/:activiteId/exercices/:exerciceId",
-  async (req, res) => {
-    try {
-      const activite = await Activite.findOne({
-        _id: req.params.activiteId,
-        formationId: req.params.formationId,
-      });
-      if (!activite)
-        return res
-          .status(404)
-          .json({ success: false, message: "Activité non trouvée" });
+router.put("/:formationId/activites/:activiteId/exercices/:exerciceId", async (req, res) => {
+  try {
+    const activite = await Activite.findOne({
+      _id: req.params.activiteId,
+      formationId: req.params.formationId,
+    });
+    if (!activite)
+      return res.status(404).json({ success: false, message: "Activité non trouvée" });
 
-      const exerciceIndex = activite.exercices.findIndex(
-        (e) => e._id.toString() === req.params.exerciceId,
-      );
-      if (exerciceIndex === -1)
-        return res
-          .status(404)
-          .json({ success: false, message: "Exercice non trouvé" });
+    const exerciceIndex = activite.exercices.findIndex(
+      (e) => e._id.toString() === req.params.exerciceId,
+    );
+    if (exerciceIndex === -1)
+      return res.status(404).json({ success: false, message: "Exercice non trouvé" });
 
-      activite.exercices[exerciceIndex] = {
-        ...activite.exercices[exerciceIndex].toObject(),
-        ...req.body,
-      };
-      activite.updatedAt = new Date();
-      await activite.save();
+    activite.exercices[exerciceIndex] = {
+      ...activite.exercices[exerciceIndex].toObject(),
+      ...req.body,
+    };
+    activite.updatedAt = new Date();
+    await activite.save();
 
-      res.json({ success: true, data: activite.exercices[exerciceIndex] });
-    } catch (error) {
-      res.status(400).json({ success: false, message: error.message });
-    }
-  },
-);
+    res.json({ success: true, data: activite.exercices[exerciceIndex] });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
 
-router.delete(
-  "/:formationId/activites/:activiteId/exercices/:exerciceId",
-  async (req, res) => {
-    try {
-      const activite = await Activite.findOne({
-        _id: req.params.activiteId,
-        formationId: req.params.formationId,
-      });
-      if (!activite)
-        return res
-          .status(404)
-          .json({ success: false, message: "Activité non trouvée" });
+router.delete("/:formationId/activites/:activiteId/exercices/:exerciceId", async (req, res) => {
+  try {
+    const activite = await Activite.findOne({
+      _id: req.params.activiteId,
+      formationId: req.params.formationId,
+    });
+    if (!activite)
+      return res.status(404).json({ success: false, message: "Activité non trouvée" });
 
-      activite.exercices = activite.exercices.filter(
-        (e) => e._id.toString() !== req.params.exerciceId,
-      );
-      activite.updatedAt = new Date();
-      await activite.save();
+    activite.exercices = activite.exercices.filter(
+      (e) => e._id.toString() !== req.params.exerciceId,
+    );
+    activite.updatedAt = new Date();
+    await activite.save();
 
-      res.json({ success: true, message: "Exercice supprimé" });
-    } catch (error) {
-      res.status(500).json({ success: false, message: error.message });
-    }
-  },
-);
+    res.json({ success: true, message: "Exercice supprimé" });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
 
 // ============ ROUTES RESSOURCES ============
 
@@ -306,10 +407,99 @@ router.post("/:formationId/ressources", async (req, res) => {
   }
 });
 
-router.delete("/ressources/:ressourceId", async (req, res) => {
+router.delete("/:formationId/ressources/:ressourceId", async (req, res) => {
   try {
-    await Ressource.findByIdAndDelete(req.params.ressourceId);
-    res.json({ success: true, message: "Ressource supprimée" });
+    const { formationId, ressourceId } = req.params;
+    
+    const ressource = await Ressource.findOne({
+      _id: ressourceId,
+      formationId: formationId
+    });
+    
+    if (!ressource) {
+      return res.status(404).json({ success: false, message: "Ressource non trouvée" });
+    }
+    
+    if (ressource.type === "video" && ressource.platform === "local" && ressource.filePath) {
+      const filePath = path.join(__dirname, '..', ressource.filePath);
+      if (fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+      }
+    }
+    
+    await Ressource.findByIdAndDelete(ressourceId);
+    
+    res.json({ success: true, message: "Ressource supprimée avec succès" });
+  } catch (error) {
+    console.error("Erreur suppression:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// ============ ROUTES LIKES ============
+
+router.get("/:formationId/ressources/:ressourceId/like-status", async (req, res) => {
+  try {
+    const { formationId, ressourceId } = req.params;
+    const userId = req.query.userId;
+    
+    if (!userId) {
+      return res.json({ success: true, liked: false, likesCount: 0 });
+    }
+    
+    const ressource = await Ressource.findOne({
+      _id: ressourceId,
+      formationId: formationId
+    });
+    
+    if (!ressource) {
+      return res.status(404).json({ success: false, message: "Ressource non trouvée" });
+    }
+    
+    const hasLiked = ressource.likes && ressource.likes.includes(userId);
+    const likesCount = ressource.likesCount || (ressource.likes ? ressource.likes.length : 0);
+    
+    res.json({ success: true, liked: hasLiked, likesCount: likesCount });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.post("/:formationId/ressources/:ressourceId/like", async (req, res) => {
+  try {
+    const { formationId, ressourceId } = req.params;
+    const { userId } = req.body;
+    
+    if (!userId) {
+      return res.status(400).json({ success: false, message: "userId requis" });
+    }
+    
+    const ressource = await Ressource.findOne({
+      _id: ressourceId,
+      formationId: formationId
+    });
+    
+    if (!ressource) {
+      return res.status(404).json({ success: false, message: "Ressource non trouvée" });
+    }
+    
+    if (!ressource.likes) {
+      ressource.likes = [];
+    }
+    
+    const hasLiked = ressource.likes.includes(userId);
+    
+    if (hasLiked) {
+      ressource.likes = ressource.likes.filter(id => id !== userId);
+      ressource.likesCount = ressource.likes.length;
+      await ressource.save();
+      res.json({ success: true, liked: false, likesCount: ressource.likesCount });
+    } else {
+      ressource.likes.push(userId);
+      ressource.likesCount = ressource.likes.length;
+      await ressource.save();
+      res.json({ success: true, liked: true, likesCount: ressource.likesCount });
+    }
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -350,11 +540,10 @@ router.delete("/missions/:missionId", async (req, res) => {
   }
 });
 
-// ============ ROUTES SOUMISSIONS (SIMPLE) ============
+// ============ ROUTES SOUMISSIONS ============
 
 router.post("/soumettre", async (req, res) => {
   try {
-    console.log("📥 Soumission reçue:", req.body);
     const soumission = new Soumission({
       formationId: req.body.formationId,
       activiteId: req.body.activiteId,
@@ -367,14 +556,8 @@ router.post("/soumettre", async (req, res) => {
       soumisLe: new Date(),
     });
     await soumission.save();
-    console.log("✅ Soumission enregistrée avec ID:", soumission._id);
-    res.status(201).json({
-      success: true,
-      data: soumission,
-      message: "Soumission enregistrée",
-    });
+    res.status(201).json({ success: true, data: soumission });
   } catch (error) {
-    console.error("❌ Erreur:", error);
     res.status(400).json({ success: false, message: error.message });
   }
 });
@@ -404,12 +587,10 @@ router.put("/soumission/:soumissionId/corriger", async (req, res) => {
   }
 });
 
-// ============ ROUTES SOUMISSIONS D'ACTIVITÉS COMPLÈTES ============
+// ============ ROUTES SOUMISSIONS D'ACTIVITÉS ============
 
 router.post("/soumettre-activite", async (req, res) => {
   try {
-    console.log("📥 Réception activité complète:", req.body);
-
     let totalNotes = 0;
     let notesCount = 0;
 
@@ -435,122 +616,14 @@ router.post("/soumettre-activite", async (req, res) => {
     });
 
     await soumission.save();
-    console.log("✅ Activité soumise avec ID:", soumission._id);
-    res.status(201).json({
-      success: true,
-      data: soumission,
-      message: "Activité soumise avec succès",
-    });
+    res.status(201).json({ success: true, data: soumission });
   } catch (error) {
-    console.error("❌ Erreur:", error);
     res.status(400).json({ success: false, message: error.message });
   }
 });
 
-// GET - Toutes les soumissions d'activités pour une formation
-router.get("/:formationId/soumissions-activites", async (req, res) => {
-  try {
-    console.log(
-      `📡 Récupération soumissions pour formation: ${req.params.formationId}`,
-    );
-    const soumissions = await ActiviteSoumission.find({
-      formationId: req.params.formationId,
-    }).sort({ soumisLe: -1 });
-    res.json({ success: true, data: soumissions });
-  } catch (error) {
-    console.error("Erreur:", error);
-    res.status(500).json({ success: false, message: error.message });
-  }
-});
-
-// GET - Soumissions d'un apprenant pour une formation
-router.get(
-  "/:formationId/soumissions-activites/apprenant/:apprenantId",
-  async (req, res) => {
-    try {
-      console.log(
-        `📡 Récupération soumissions pour formation: ${req.params.formationId}, apprenant: ${req.params.apprenantId}`,
-      );
-      const soumissions = await ActiviteSoumission.find({
-        formationId: req.params.formationId,
-        apprenantId: req.params.apprenantId,
-      }).sort({ soumisLe: -1 });
-      res.json({ success: true, data: soumissions });
-    } catch (error) {
-      console.error("Erreur:", error);
-      res.status(500).json({ success: false, message: error.message });
-    }
-  },
-);
-
-// GET - Une soumission spécifique
-router.get("/soumission-activite/:soumissionId", async (req, res) => {
-  try {
-    const soumission = await ActiviteSoumission.findById(
-      req.params.soumissionId,
-    );
-    if (!soumission) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Soumission non trouvée" });
-    }
-    res.json({ success: true, data: soumission });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-});
-
-// PUT - Corriger une activité soumise
-router.put(
-  "/:formationId/soumettre-activite/:soumissionId/corriger",
-  async (req, res) => {
-    try {
-      console.log(`📡 Correction soumission: ${req.params.soumissionId}`);
-      const { reponses, moyenne, feedback } = req.body;
-
-      const soumission = await ActiviteSoumission.findByIdAndUpdate(
-        req.params.soumissionId,
-        {
-          reponses: reponses,
-          moyenne: moyenne,
-          feedback: feedback,
-          statut: "corrige",
-          corrigeLe: new Date(),
-        },
-        { new: true },
-      );
-
-      if (!soumission) {
-        return res
-          .status(404)
-          .json({ success: false, message: "Soumission non trouvée" });
-      }
-
-      res.json({ success: true, data: soumission });
-    } catch (error) {
-      console.error("Erreur correction:", error);
-      res.status(400).json({ success: false, message: error.message });
-    }
-  },
-);
-
-// ... vos routes existantes ...
-
-// ============ ROUTES SOUMISSIONS D'ACTIVITÉS COMPLÈTES ============
-
-// Route existante (sans formationId)
-router.post("/soumettre-activite", async (req, res) => {
-  // ... code existant ...
-});
-
-// NOUVELLE ROUTE (avec formationId) - AJOUTER CE CODE
 router.post("/:formationId/soumettre-activite", async (req, res) => {
   try {
-    console.log(
-      "📥 Réception activité complète pour formation:",
-      req.params.formationId,
-    );
-
     let totalNotes = 0;
     let notesCount = 0;
 
@@ -576,19 +649,137 @@ router.post("/:formationId/soumettre-activite", async (req, res) => {
     });
 
     await soumission.save();
-    console.log("✅ Activité soumise avec ID:", soumission._id);
-
-    res.status(201).json({
-      success: true,
-      data: soumission,
-      message: "Activité soumise avec succès",
-    });
+    res.status(201).json({ success: true, data: soumission });
   } catch (error) {
-    console.error("❌ Erreur:", error);
     res.status(400).json({ success: false, message: error.message });
   }
 });
 
-module.exports = router;
+router.get("/:formationId/soumissions-activites", async (req, res) => {
+  try {
+    const soumissions = await ActiviteSoumission.find({
+      formationId: req.params.formationId,
+    }).sort({ soumisLe: -1 });
+    res.json({ success: true, data: soumissions });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.get("/:formationId/soumissions-activites/apprenant/:apprenantId", async (req, res) => {
+  try {
+    const soumissions = await ActiviteSoumission.find({
+      formationId: req.params.formationId,
+      apprenantId: req.params.apprenantId,
+    }).sort({ soumisLe: -1 });
+    res.json({ success: true, data: soumissions });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.get("/soumission-activite/:soumissionId", async (req, res) => {
+  try {
+    const soumission = await ActiviteSoumission.findById(req.params.soumissionId);
+    if (!soumission) {
+      return res.status(404).json({ success: false, message: "Soumission non trouvée" });
+    }
+    res.json({ success: true, data: soumission });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+router.put("/:formationId/soumettre-activite/:soumissionId/corriger", async (req, res) => {
+  try {
+    const { reponses, moyenne, feedback } = req.body;
+
+    const soumission = await ActiviteSoumission.findByIdAndUpdate(
+      req.params.soumissionId,
+      {
+        reponses: reponses,
+        moyenne: moyenne,
+        feedback: feedback,
+        statut: "corrige",
+        corrigeLe: new Date(),
+      },
+      { new: true },
+    );
+
+    if (!soumission) {
+      return res.status(404).json({ success: false, message: "Soumission non trouvée" });
+    }
+
+    res.json({ success: true, data: soumission });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+// Dans backend/routes/contenuFormation.js
+router.get("/:formationId/activites", async (req, res) => {
+  try {
+    const activites = await Activite.find({
+      formationId: req.params.formationId,
+    }).sort({ ordre: 1 });
+    
+    // Vérifiez que audioUrl est présent
+    console.log("Activités chargées avec audioUrl:", activites.map(a => ({ titre: a.titre, audioUrl: a.audioUrl })));
+    
+    res.json({ success: true, data: activites });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+// Dans backend/routes/contenuFormation.js
+const documentStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const uploadDir = path.join(__dirname, '../uploads/documents');
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+    cb(null, uploadDir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    const originalName = file.originalname.replace(/\s/g, '_');
+    cb(null, `${uniqueSuffix}-${originalName}`);
+  }
+});
+
+const documentUpload = multer({ 
+  storage: documentStorage,
+  limits: { fileSize: 20 * 1024 * 1024 } // 20MB max
+});
+
+router.post('/:formationId/upload-document', documentUpload.single('document'), async (req, res) => {
+  try {
+    const { formationId } = req.params;
+    const { titre, description } = req.body;
+    
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "Aucun document" });
+    }
+    
+    const documentUrl = `${req.protocol}://${req.get('host')}/uploads/documents/${req.file.filename}`;
+    
+    const documentData = {
+      formationId: formationId,
+      titre: titre || req.file.originalname,
+      description: description || "",
+      type: "document",
+      url: documentUrl,
+      filePath: `/uploads/documents/${req.file.filename}`,
+      createdAt: new Date()
+    };
+    
+    const nouvelleRessource = new Ressource(documentData);
+    await nouvelleRessource.save();
+    
+    res.status(201).json({ success: true, data: nouvelleRessource });
+  } catch (error) {
+    console.error("Erreur upload document:", error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
 
 module.exports = router;
